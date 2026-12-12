@@ -377,6 +377,44 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"deleted": voice_id}
 
+    # ------------------------------------------------------------ 时间轴编辑
+
+    @app.get("/api/projects/{slug}/timeline")
+    def get_timeline(slug: str) -> dict[str, Any]:
+        from autodrama.services.timeline_edit import TimelineEditError, load_timeline
+
+        try:
+            return load_timeline(slug).to_dict()
+        except TimelineEditError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/projects/{slug}/timeline/regenerate")
+    def regenerate_segments(slug: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """重生成选中句子的配音，并重算整条时间轴。"""
+        from autodrama.services.timeline_edit import TimelineEditError, regenerate_audio
+
+        ids = body.get("segment_ids") or []
+        if not isinstance(ids, list) or not ids:
+            raise HTTPException(status_code=400, detail="segment_ids 不能为空")
+        try:
+            return regenerate_audio(slug, [str(i) for i in ids])
+        except TimelineEditError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/projects/{slug}/timeline/invalidate")
+    def invalidate_segments(slug: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """让选中句所属镜头的画面失效（删文件），下次 images/videos 会重做。"""
+        from autodrama.services.timeline_edit import TimelineEditError, invalidate_visuals
+
+        ids = body.get("segment_ids") or []
+        scope = str(body.get("scope") or "both")
+        if not isinstance(ids, list) or not ids:
+            raise HTTPException(status_code=400, detail="segment_ids 不能为空")
+        try:
+            return invalidate_visuals(slug, [str(i) for i in ids], scope=scope)
+        except TimelineEditError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     # ------------------------------------------------------------ 产物预览
 
     @app.get("/api/projects/{slug}/file")

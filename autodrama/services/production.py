@@ -38,6 +38,7 @@ from autodrama.core.zones import ZoneConfig, zones
 STAGES: tuple[str, ...] = (
     "ingest",
     "analyze",
+    "cast",
     "script",
     "segment",
     "images",
@@ -50,12 +51,13 @@ STAGES: tuple[str, ...] = (
 STAGE_LABELS: dict[str, str] = {
     "ingest": "导入原文",
     "analyze": "分析小说·生成分镜",
+    "cast": "角色识别·台词归属",
     "script": "解说稿",
     "segment": "拆句",
     "images": "分镜出图",
     "videos": "视频片段",
-    "voices": "音色",
-    "tts": "配音（逐句）",
+    "voices": "音色分配",
+    "tts": "配音（逐句·多角色）",
     "render": "拼接·烧字幕",
 }
 
@@ -360,33 +362,89 @@ def _stage_analyze(ctx: StageContext) -> dict[str, Any]:
     return {"shots": len(shots), "chapters": len(pkg.chapters), "llm_usage": pkg.llm_usage}
 
 
+def _stage_cast(ctx: StageContext) -> dict[str, Any]:
+    """识别角色 + 把原文拆成「旁白 / 台词」并归属说话人。
+
+    有 story.json 就用它的角色表（LLM 产出，准）；没有就走规则引擎兜底。
+    这一步是后面多角色配音的唯一角色真相源 —— 音色、字幕、时间轴都读它。
+    """
+    from autodrama.services.cast import attach_shots, build_cast, write_cast
+
+    text = (ctx.dir / "source" / "text.md").read_text(encoding="utf-8")
+    try:
+        story = ctx.read_json("story/story.json")
+    except StageError:
+        story = {}
+
+    bible = story.get("bible") if isinstance(story, dict) else None
+    cast = build_cast(text, bible)
+    attach_shots(cast.lines, story.get("shots") or [])
+    write_cast(ctx.dir / "cast" / "cast.json", cast)
+
+    ctx.progress(100, f"{len(cast.characters)} 角色 / {len(cast.lines)} 句")
+    return {
+        "characters": [{"id": c.id, "name": c.name, "mentions": c.mention_count} for c in cast.characters],
+        **cast.stats,
+    }
+
+
 def _stage_script(ctx: StageContext) -> dict[str, Any]:
-    """把镜头解说词展平成可编辑的解说稿。不调 LLM —— 词已在 analyze 生成。"""
-    story = ctx.read_json("story/story.json")
+    """把 cast 里的台词展平成可编辑的解说稿（保留 speaker 与 kind）。
+
+    有 cast.json 就以它为准（多角色）；没有则退回老的「镜头 narration」路径，
+    保证老项目还能跑。
+    """
+    try:
+        cast = ctx.read_json("cast/cast.json")
+    except StageError:
+        cast = None
+
     lines: list[dict[str, Any]] = []
-    for shot in story.get("shots", []):
-        narration = (shot.get("narration") or "").strip()
-        if not narration:
-            raise StageError(
-                f"镜头 {shot.get('shot_id')} 没有 narration。"
-                f"说明 analyze 阶段的解说词生成漏了该镜头 —— 重跑 analyze。"
+    if cast and cast.get("lines"):
+        name_of = {c["id"]: c["name"] for c in cast.get("characters", [])}
+        for item in cast["lines"]:
+            lines.append(
+                {
+                    "shot_id": item.get("shot_id") or "",
+                    "order_index": item.get("index", 0),
+                    "text": item.get("text", ""),
+                    "emotion": item.get("emotion", ""),
+                    "pacing": item.get("pacing", "normal"),
+                    "speaker": item.get("speaker", "narrator"),
+                    "speaker_name": name_of.get(item.get("speaker", ""), "旁白"),
+                    "kind": item.get("kind", "narration"),
+                }
             )
-        lines.append(
-            {
-                "shot_id": shot["shot_id"],
-                "order_index": shot.get("order_index", 0),
-                "text": narration,
-                "emotion": shot.get("emotion", ""),
-                "pacing": shot.get("pacing", "normal"),
-                "speaker": shot.get("speaker_id") or "narrator",
-                "duration_target_seconds": shot.get("duration_target_seconds"),
-            }
-        )
+    else:
+        story = ctx.read_json("story/story.json")
+        for shot in story.get("shots", []):
+            narration = (shot.get("narration") or "").strip()
+            if not narration:
+                raise StageError(
+                    f"镜头 {shot.get('shot_id')} 没有 narration，且没有 cast.json。"
+                    "先跑 cast 阶段，或重跑 analyze"
+                )
+            lines.append(
+                {
+                    "shot_id": shot["shot_id"],
+                    "order_index": shot.get("order_index", 0),
+                    "text": narration,
+                    "emotion": shot.get("emotion", ""),
+                    "pacing": shot.get("pacing", "normal"),
+                    "speaker": shot.get("speaker_id") or "narrator",
+                    "speaker_name": "旁白",
+                    "kind": "narration",
+                }
+            )
+
     lines.sort(key=lambda item: item["order_index"])
+    if not lines:
+        raise StageError("解说稿为空：cast.json 与 story.json 都没有可用台词")
     ctx.write_json("script/lines.json", {"lines": lines})
     chars = sum(len(item["text"]) for item in lines)
-    ctx.progress(100, f"{len(lines)} 句 / {chars} 字")
-    return {"lines": len(lines), "chars": chars}
+    dialogues = sum(1 for item in lines if item["kind"] == "dialogue")
+    ctx.progress(100, f"{len(lines)} 句 / {chars} 字（对白 {dialogues}）")
+    return {"lines": len(lines), "chars": chars, "dialogues": dialogues}
 
 
 def _stage_segment(ctx: StageContext) -> dict[str, Any]:
@@ -405,6 +463,9 @@ def _stage_segment(ctx: StageContext) -> dict[str, Any]:
                     "text": seg.text if hasattr(seg, "text") else str(seg),
                     "emotion": line.get("emotion", ""),
                     "speaker": line.get("speaker", "narrator"),
+                    # ★ 必须透传：tts 的对话间隙、时间轴的类型列、字幕样式全靠它
+                    "speaker_name": line.get("speaker_name", "旁白"),
+                    "kind": line.get("kind", "narration"),
                     "pacing": line.get("pacing", "normal"),
                 }
             )
@@ -507,30 +568,56 @@ def _stage_videos(ctx: StageContext) -> dict[str, Any]:
 
 
 def _stage_voices(ctx: StageContext) -> dict[str, Any]:
-    """音色阶段只做「确认」：音色库里必须已有可用音色并完成分配。
+    """按角色设计音色并绑定。
 
-    真正的设计动作在 /api/voices/design 里（交互式试听），不在流水线里 ——
-    设计需要人听，不适合无人值守跑。
+    多角色项目的核心阶段：每个角色一条音色，写回 cast.json 的 voice_id，
+    同时把 character_id → voice_id 的映射存进 settings.voice_map 供 tts 路由。
+
+    `options.design=false` 时只做「校验 + 读取已有绑定」，不调 Qwen3-TTS ——
+    适合已经设计好、只想重跑配音的场景（也避开显存冲突）。
     """
+    from autodrama.services.cast import read_cast, write_cast
+    from autodrama.services.voice_casting import (
+        CastingError,
+        build_voice_map,
+        design_cast_voices,
+    )
     from autodrama.services.voice_library import VoiceLibrary
 
     lib = VoiceLibrary(ctx.zone.work_root / "voices")
-    voices = lib.list()
-    if not voices:
-        raise StageError(
-            "音色库为空。先在「音色」页设计或导入至少一条音色，再跑本阶段"
-        )
-    mapping = ctx.state.settings.get("voice_map") or {}
-    if not mapping:
-        # 没分配就默认全部用第一条，并记进 settings 让用户能改
-        mapping = {"narrator": voices[0].id}
-        ctx.state.settings["voice_map"] = mapping
+    cast_path = ctx.dir / "cast" / "cast.json"
+    if not cast_path.exists():
+        raise StageError("缺少 cast/cast.json —— 先跑「角色识别」阶段")
 
-    missing = [vid for vid in mapping.values() if not lib.get(vid).ready]
-    if missing:
-        raise StageError(f"分配的音色文件缺失: {missing}")
-    ctx.progress(100, f"{len(voices)} 条音色可用")
-    return {"voices": len(voices), "map": mapping}
+    cast = read_cast(cast_path)
+    want_design = ctx.options.get("design", True)
+
+    if want_design:
+        report = design_cast_voices(
+            cast,
+            lib,
+            force=bool(ctx.options.get("force")),
+            only=ctx.options.get("only") or None,
+            progress=ctx.progress,
+        )
+        write_cast(cast_path, cast)
+        if report.failed:
+            detail = "; ".join(f"{n}: {e[:80]}" for n, e in report.failed)
+            raise StageError(f"部分角色音色设计失败 —— {detail}")
+    elif not any(c.voice_id for c in cast.characters if not c.is_narrator):
+        raise StageError(
+            "cast 里没有任何角色绑定音色，且 design=false。"
+            "去掉 design=false，或先在界面里设计音色"
+        )
+
+    mapping = build_voice_map(cast)
+    ctx.state.settings["voice_map"] = mapping
+    ctx.progress(100, f"{len(mapping)} 个角色已有音色")
+    return {
+        "characters": len(cast.characters),
+        "mapping": mapping,
+        "designed": bool(want_design),
+    }
 
 
 def _stage_tts(ctx: StageContext) -> dict[str, Any]:
@@ -566,9 +653,7 @@ def _stage_tts(ctx: StageContext) -> dict[str, Any]:
             raise StageError("voice_map 为空，先跑 voices 阶段")
         ref = lib.resolve_audio(voice_id)
         out = audio_dir / f"{seg['segment_id']}.wav"
-        emotion = None
-        if seg.get("emotion"):
-            emotion = EmotionSpec(label="neutral", text_hint=seg["emotion"])
+        emotion = _emotion_from_hint(seg.get("emotion", ""))
 
         result = provider.synthesize(
             request=_tts_request(seg["text"], str(ref), emotion),
@@ -588,9 +673,16 @@ def _stage_tts(ctx: StageContext) -> dict[str, Any]:
                 "start_seconds": round(cursor, 4),
                 "end_seconds": round(cursor + dur, 4),
                 "pacing": seg.get("pacing", "normal"),
+                # ★ 多角色关键字段：时间轴与字幕都靠它区分「谁在说」和「是旁白还是对话」
+                "speaker": seg.get("speaker", "narrator"),
+                "speaker_name": seg.get("speaker_name", "旁白"),
+                "kind": seg.get("kind", "narration"),
+                "voice_id": voice_id,
             }
         )
-        cursor += dur + gap
+        # 对白之间留短间隙（接话要快），旁白之间留长一点（给画面呼吸）
+        step_gap = gap * 0.6 if seg.get("kind") == "dialogue" else gap
+        cursor += dur + step_gap
         ctx.progress(int(i / max(1, len(segments)) * 100), f"配音 {i}/{len(segments)}")
 
     ctx.write_json("audio/timeline.json", {"total_seconds": round(cursor, 4), "segments": timeline})
@@ -601,6 +693,38 @@ def _tts_request(text: str, voice_id: str, emotion: Any) -> Any:
     from autodrama.providers.tts.base import TTSRequest
 
     return TTSRequest(text=text, voice_id=voice_id, emotion=emotion, speed=1.0)
+
+
+#: 中文情绪描述 → IndexTTS 8 维标签。
+#:
+#: 为什么需要这层映射：IndexTTS 服务端默认 `IDX_QWEN_EMO=0`（实测 Qwen0.6B 会让
+#: Wav2Vec2Bert 加载时段错误），所以 `emo_text`（自然语言情绪）这条路是关着的，
+#: 只剩 8 维 `emo_vector`。剧本里的「压着嗓子、尾音发颤」这种话必须落到具体维度
+#: 才有效果，否则等于没传。
+#:
+#: 顺序即优先级：越具体的表演描述排越前。
+_EMOTION_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("急促", "慌乱", "吓", "慌", "跑", "呼吸变浅", "恐惧"), "fear"),
+    (("威胁", "居高临下", "冷", "怒", "斥", "一字一顿", "切割"), "angry"),
+    (("疲惫", "沙哑", "虚弱", "气声", "苦笑", "自嘲", "无力", "困"), "melancholic"),
+    (("温柔", "心疼", "怀念", "柔", "轻快"), "tender"),
+    (("停顿", "不安", "收紧", "悬", "压着", "沉"), "tense"),
+)
+
+
+def _emotion_from_hint(hint: str) -> Any:
+    """把一句中文表演提示映射成 IndexTTS 的情绪向量；认不出来就走 calm（轻度压低）。"""
+    from autodrama.providers.tts.base import EmotionSpec
+
+    text = (hint or "").strip()
+    if not text:
+        return None
+    for keywords, label in _EMOTION_HINTS:
+        if any(word in text for word in keywords):
+            # 不传 text_hint：服务端没启用 QwenEmotion，带 emo_text 会被拒一次再降级，
+            # 每条白跑一趟超时。只走 8 维向量。
+            return EmotionSpec(label=label, intensity=0.7)
+    return EmotionSpec(label="calm", intensity=0.5)
 
 
 def _stage_render(ctx: StageContext) -> dict[str, Any]:
@@ -696,6 +820,7 @@ def _stage_render(ctx: StageContext) -> dict[str, Any]:
 _HANDLERS: dict[str, Callable[[StageContext], dict[str, Any]]] = {
     "ingest": _stage_ingest,
     "analyze": _stage_analyze,
+    "cast": _stage_cast,
     "script": _stage_script,
     "segment": _stage_segment,
     "images": _stage_images,

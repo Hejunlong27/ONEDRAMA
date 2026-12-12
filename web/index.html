@@ -66,6 +66,18 @@
   .hint { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: min(560px, 92vw); }
   dialog::backdrop { background: #0009; }
+  #tlDialog { width: min(1100px, 96vw); max-height: 88vh; }
+  .tl-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .tl-toolbar button { width: auto; padding: 6px 12px; font-size: 13px; }
+  .tl-wrap { max-height: 58vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  table.tl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.tl th, table.tl td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  table.tl th { position: sticky; top: 0; background: var(--panel-2); z-index: 2; font-weight: 600; color: var(--muted); }
+  table.tl tr.dlg td.kind { color: var(--accent); }
+  table.tl tr:hover { background: #1b2130; }
+  table.tl td.tc { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+  table.tl td.txt { max-width: 420px; }
+  .chip { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 99px; border: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -74,6 +86,7 @@
   <span class="badge">AI 解说漫工作台</span>
   <span class="badge" id="zoneBadge">加载中…</span>
   <span style="flex:1"></span>
+  <button class="ghost" style="width:auto" onclick="openTimeline()">时间轴</button>
   <button class="ghost" style="width:auto" onclick="refreshAll()">刷新</button>
 </header>
 
@@ -129,6 +142,33 @@
     <button class="ghost" style="flex:0 0 80px" onclick="document.getElementById('designDialog').close()">取消</button>
   </div>
   <div id="designMsg" class="hint"></div>
+</dialog>
+
+<dialog id="tlDialog">
+  <div class="tl-toolbar">
+    <strong style="margin-right:auto">时间轴 · <span id="tlSlug"></span></strong>
+    <span class="muted" id="tlInfo"></span>
+    <button class="ghost" onclick="tlSelectAll(true)">全选</button>
+    <button class="ghost" onclick="tlSelectAll(false)">清空</button>
+    <button onclick="tlRegenAudio()">重生成配音</button>
+    <button class="ghost" onclick="tlInvalidate('both')">重生成画面（含视频）</button>
+    <button class="ghost" onclick="openTimeline()">刷新</button>
+    <button class="ghost" onclick="document.getElementById('tlDialog').close()">关闭</button>
+  </div>
+  <div class="hint" id="tlMsg"></div>
+  <div class="tl-wrap">
+    <table class="tl">
+      <thead>
+        <tr>
+          <th style="width:32px"></th><th style="width:56px">#</th>
+          <th style="width:120px">时间</th><th style="width:70px">角色</th>
+          <th style="width:64px">类型</th><th>台词</th>
+          <th style="width:80px">画面</th><th style="width:60px">镜号</th>
+        </tr>
+      </thead>
+      <tbody id="tlBody"><tr><td colspan="8" class="muted">加载中…</td></tr></tbody>
+    </table>
+  </div>
 </dialog>
 
 <script>
@@ -308,6 +348,89 @@ async function designVoice() {
     $('designMsg').textContent = '失败：' + e.message;
   } finally {
     btn.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------- 时间轴
+let tlData = null;
+
+function fmtTime(sec) {
+  const s = Number(sec || 0);
+  const m = Math.floor(s / 60);
+  const r = (s % 60).toFixed(2).padStart(5, '0');
+  return `${m}:${r}`;
+}
+
+async function openTimeline() {
+  if (!current) return alert('先选择一个项目');
+  $('tlSlug').textContent = current;
+  $('tlMsg').textContent = '';
+  $('tlDialog').showModal();
+  try {
+    tlData = await api(`/api/projects/${current}/timeline`);
+    renderTimeline();
+  } catch (e) {
+    $('tlBody').innerHTML = `<tr><td colspan="8" style="color:var(--err)">${esc(e.message)}</td></tr>`;
+    $('tlInfo').textContent = '';
+  }
+}
+
+function renderTimeline() {
+  const d = tlData;
+  if (!d || !d.segments.length) {
+    $('tlBody').innerHTML = '<tr><td colspan="8" class="muted">没有片段，先跑配音阶段</td></tr>';
+    return;
+  }
+  $('tlInfo').textContent = `${d.counts.segments} 句 · ${d.counts.dialogues} 句对白 · ${d.counts.shots} 镜 · ${fmtTime(d.total_seconds)}`;
+  $('tlBody').innerHTML = d.segments.map((s) => `
+    <tr class="${s.kind === 'dialogue' ? 'dlg' : ''}">
+      <td><input type="checkbox" class="tlck" value="${esc(s.segment_id)}" style="width:auto" /></td>
+      <td>${s.segment_id.split('_').pop() || s.segment_id}</td>
+      <td class="tc">${fmtTime(s.start_seconds)}–${fmtTime(s.end_seconds)}</td>
+      <td>${esc(s.speaker_name)}</td>
+      <td class="kind">${s.kind === 'dialogue' ? '对白' : '旁白'}</td>
+      <td class="txt">${esc(s.text)}</td>
+      <td>${s.has_video ? '<span class="chip" style="color:var(--ok)">视频</span>' : (s.has_image ? '<span class="chip">图</span>' : '<span class="chip" style="color:var(--err)">缺</span>')}</td>
+      <td>${esc(s.shot_id.replace('shot_', ''))}</td>
+    </tr>`).join('');
+}
+
+function tlSelected() {
+  return Array.from(document.querySelectorAll('.tlck:checked')).map((el) => el.value);
+}
+
+function tlSelectAll(on) {
+  document.querySelectorAll('.tlck').forEach((el) => { el.checked = !!on; });
+}
+
+async function tlRegenAudio() {
+  const ids = tlSelected();
+  if (!ids.length) return alert('先勾选要重生成的句子');
+  $('tlMsg').textContent = `正在重生成 ${ids.length} 句配音…（每句约 5~10 秒）`;
+  try {
+    const r = await api(`/api/projects/${current}/timeline/regenerate`, {
+      method: 'POST', body: JSON.stringify({ segment_ids: ids }),
+    });
+    const delta = r.changes.map((c) => `${c.segment_id} ${c.old_seconds}→${c.new_seconds}s`).join('；');
+    $('tlMsg').textContent = `完成 ${r.regenerated} 句。时长变化：${delta}`;
+    await openTimeline();
+  } catch (e) {
+    $('tlMsg').textContent = '失败：' + e.message;
+  }
+}
+
+async function tlInvalidate(scope) {
+  const ids = tlSelected();
+  if (!ids.length) return alert('先勾选要重做画面的句子');
+  if (!confirm(`将删除这些句所属镜头的画面文件，下次「分镜出图/视频片段」阶段会重做。继续？`)) return;
+  try {
+    const r = await api(`/api/projects/${current}/timeline/invalidate`, {
+      method: 'POST', body: JSON.stringify({ segment_ids: ids, scope }),
+    });
+    $('tlMsg').textContent = `已标记 ${r.shots.length} 个镜头（删除 ${r.removed.length} 个文件），重跑对应阶段即可重生成`;
+    await openTimeline();
+  } catch (e) {
+    $('tlMsg').textContent = '失败：' + e.message;
   }
 }
 

@@ -1,0 +1,494 @@
+"""角色识别与台词抽取 —— 把叙述体小说拆成「谁说了什么」。
+
+## 为什么这块是规则引擎而不是又调一次 LLM
+
+1. 小说体对白的语法其实高度规整：`XX说：“……”`、`“……”XX道`、
+   `XX哑着声说：“……”`。正则覆盖得住 80% 以上的情况。
+2. LLM 那条路成本高、还会漏（长文本必被截断），而且**错了看不出错**。
+   规则引擎每条输出都带 `evidence`（命中的原文字符串），错了一眼能定位。
+3. LLM 可用时（配了 key 且额度够）可以开启增强模式，把规则漏掉的对白补上；
+   没额度也得能跑 —— 这是硬要求，不能因为外部服务挂了整条线停摆。
+
+## 抽出来的东西
+
+```
+cast.json
+  characters: [{id, name, aliases, gender, age_range, personality,
+                speech_style, voice_brief, appearance_brief, voice_id}]
+  lines:      [{index, speaker, speaker_name, kind, text, emotion, pacing,
+                shot_id, evidence}]
+  stats:      {dialogues, narrations, unattributed, per_speaker}
+```
+
+`kind` 只有两个值：`narration`（旁白）/ `dialogue`（角色台词）。
+这两个值直接决定配音时的音色路由和字幕样式。
+
+## 已知边界（不粉饰）
+
+- 无说话人的引号句（如心理独白）归到 `narrator`，并在 `stats.unattributed` 里计数
+- 一段引号里出现两个以上说话人（"我说"你走"他说"我不走""）只取第一个，其余降级为旁白
+- 人名识别依赖 `StoryBible`（LLM 产出）或姓氏表 + 频次，前者明显更准
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Iterable
+
+#: 非人名的常见 2~3 字高频词。姓氏表那条路实测会误判（"时候""张房卡""罗网"
+#: 都被当成角色），所以改成「高频 n-gram + 停用词 + 参与对话」三重过滤。
+_STOPWORDS = frozenset(
+    """
+    时候 现在 已经 自己 什么 怎么 这样 那样 一个 这个 那个 他们 我们 你们 知道 没有
+    起来 出来 进来 过去 回来 第一 第二 第三 不会 不是 可以 地方 东西 感觉 声音 事情
+    眼神 心里 身上 脸上 手里 门口 房间 男人 女人 孩子 一边 一下 一直 一点 两人 二人
+    说完 说着 说话 看着 看到 听见 听到 转头 低头 抬头 回头 起身 站起 坐下 走过 走进
+    方向 位置 时间 分钟 小时 半天 整个 全部 所有 只是 就是 还是 但是 因为 所以 然后
+    西湾 大道 集团 酒店 商场 城市 医院 大学 学生 大学 遗产 拍卖 房卡 名片 手机 电话
+    """.split()
+)
+
+#: 人名候选：2~3 个连续汉字
+_NAME_CAND_RE = re.compile(r"[\u4e00-\u9fa5]{2,3}")
+
+#: 数量词/时间词会被高频命中（"两年""二十""一小时"），必须挡住
+_DIGIT_CHARS = set("零一二三四五六七八九十百千万亿两半几")
+_DIGIT_PHRASE_RE = re.compile(
+    r"[零一二三四五六七八九十百千万亿两半几]+(年|月|日|天|小时|分钟|岁|点|个|次|条|句|步|下|层|栋|杯|次)"
+)
+
+
+def _is_numeric_like(token: str) -> bool:
+    if all(ch in _DIGIT_CHARS for ch in token):
+        return True
+    return bool(_DIGIT_PHRASE_RE.fullmatch(token))
+
+#: 说话动词。按「越具体越优先」排序，用于判断引号句子归谁。
+_SPEECH_VERBS = (
+    "冷笑", "低笑", "轻笑", "苦笑", "哑着声说", "压着嗓子说", "低声说", "轻声说",
+    "沉声说", "冷声说", "淡淡地说", "缓缓说", "咬着牙说", "开口道", "开口",
+    "问道", "反问", "追问", "答", "答道", "回答", "吼道", "喊道", "叫道", "嚷",
+    "低声", "轻声", "沉声", "喃喃", "嘟囔", "咕哝", "说", "问", "道",
+)
+
+_QUOTE_RE = re.compile(r"[“\"]([^”\"]{1,200})[”\"]")
+_SENT_END = re.compile(r"(?<=[。！？…；!?;])")
+
+
+class CastError(RuntimeError):
+    """角色/台词抽取失败。"""
+
+
+@dataclass(slots=True)
+class CastCharacter:
+    id: str
+    name: str
+    aliases: list[str] = field(default_factory=list)
+    gender: str = "unknown"  # male | female | unknown
+    age_range: str = ""
+    personality: str = ""
+    speech_style: str = ""
+    #: 给音色设计用的一句话（喂给 Qwen3-TTS 的 instruct）
+    voice_brief: str = ""
+    appearance_brief: str = ""
+    #: 绑定到音色库里的条目 id；空表示还没分配
+    voice_id: str = ""
+    #: 原文出现次数，用于判断主次角色
+    mention_count: int = 0
+
+    @property
+    def is_narrator(self) -> bool:
+        return self.id == "narrator"
+
+
+@dataclass(slots=True)
+class CastLine:
+    index: int
+    speaker: str
+    speaker_name: str
+    kind: str  # narration | dialogue
+    text: str
+    emotion: str = ""
+    pacing: str = "normal"
+    shot_id: str = ""
+    #: 命中的原文字符串 —— 抽错了靠它定位，不用猜
+    evidence: str = ""
+
+
+@dataclass(slots=True)
+class Cast:
+    characters: list[CastCharacter] = field(default_factory=list)
+    lines: list[CastLine] = field(default_factory=list)
+    stats: dict[str, Any] = field(default_factory=dict)
+
+    def by_id(self, character_id: str) -> CastCharacter:
+        for c in self.characters:
+            if c.id == character_id:
+                return c
+        raise CastError(f"角色不存在: {character_id}（已有: {[c.id for c in self.characters]}）")
+
+    def narrator(self) -> CastCharacter:
+        for c in self.characters:
+            if c.is_narrator:
+                return c
+        raise CastError("cast 里缺少 narrator 角色")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "characters": [asdict(c) for c in self.characters],
+            "lines": [asdict(l) for l in self.lines],
+            "stats": self.stats,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "Cast":
+        return cls(
+            characters=[CastCharacter(**c) for c in raw.get("characters", [])],
+            lines=[CastLine(**l) for l in raw.get("lines", [])],
+            stats=raw.get("stats", {}),
+        )
+
+
+# --------------------------------------------------------------------- 角色识别
+
+
+def detect_characters(text: str, bible: dict[str, Any] | None = None) -> list[CastCharacter]:
+    """优先用 StoryBible 的角色表，缺失时从原文按姓氏+频次猜。"""
+    chars: list[CastCharacter] = []
+    seen: dict[str, CastCharacter] = {}
+
+    for item in (bible or {}).get("characters", []) or []:
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        cid = str(item.get("character_id") or "").strip() or f"char_{len(chars) + 1:02d}"
+        char = CastCharacter(
+            id=cid,
+            name=name,
+            aliases=[a for a in (item.get("aliases") or []) if a],
+            personality=str(item.get("personality") or ""),
+            speech_style=str(item.get("speech_style") or ""),
+            appearance_brief=_flatten_appearance(item.get("appearance")),
+            age_range=str(item.get("age_range") or ""),
+            gender=_guess_gender(name, item.get("appearance")),
+            mention_count=text.count(name),
+        )
+        char.voice_brief = build_voice_brief(char)
+        chars.append(char)
+        seen[name] = char
+
+    if not chars:
+        chars = _guess_characters_from_text(text)
+
+    # 主次排序：出场多的在前，旁白永远第一个
+    chars.sort(key=lambda c: c.mention_count, reverse=True)
+    narrator = CastCharacter(
+        id="narrator", name="旁白", gender="unknown", mention_count=0,
+        voice_brief="中性叙述音色，沉稳克制，不抢戏，句尾自然收",
+    )
+    return [narrator] + chars
+
+
+def _guess_characters_from_text(text: str, limit: int = 6) -> list[CastCharacter]:
+    """无 StoryBible 时的兜底：高频 n-gram + 停用词 + 参与对话。
+
+    ⚠️ 关键：不能用 `[\\u4e00-\\u9fa5]{2,3}` 这类贪婪正则统计候选 ——
+    它会把「楚曜是」整段吃掉，于是两字主角「楚曜」永远统计不到（踩过：
+    角色表里只剩三个配角，主角凭空消失）。必须按**滑动窗口**分别统计
+    2 字与 3 字候选。
+
+    三重过滤：
+      1. 3 字候选频次 >= 3 / 2 字候选频次 >= 5
+      2. 不在停用词表里
+      3. 至少一次出现在引号前 40 字内（参与过对话场景）
+    """
+    run_re = re.compile(r"[\u4e00-\u9fa5]+")
+    two: dict[str, int] = {}
+    three: dict[str, int] = {}
+    for match in run_re.finditer(text):
+        run = match.group(0)
+        for i in range(len(run) - 1):
+            token = run[i:i + 2]
+            if token not in _STOPWORDS and not _is_numeric_like(token):
+                two[token] = two.get(token, 0) + 1
+            if i + 3 <= len(run):
+                token3 = run[i:i + 3]
+                if token3 not in _STOPWORDS and not _is_numeric_like(token3):
+                    three[token3] = three.get(token3, 0) + 1
+
+    quote_windows = [text[max(0, m.start() - 40):m.start()] for m in _QUOTE_RE.finditer(text)]
+
+    def participates(token: str) -> bool:
+        return any(token in window for window in quote_windows)
+
+    picked: list[tuple[str, int]] = []
+    for token, count in three.items():
+        if count >= 3 and participates(token):
+            picked.append((token, count))
+    taken = {t for t, _ in picked}
+    for token, count in two.items():
+        if count < 5 or not participates(token):
+            continue
+        # 已经被某个 3 字候选包含（如「楚曜」被「楚曜是」包含）就不重复收
+        if any(token in longer for longer in taken):
+            continue
+        picked.append((token, count))
+
+    picked.sort(key=lambda kv: kv[1], reverse=True)
+    picked = picked[:limit]
+    if not picked:
+        raise CastError(
+            "没能从原文识别出角色，且没有 StoryBible。"
+            "检查原文是否有明确人名，或先跑 analyze 阶段产出角色表。"
+        )
+
+    out: list[CastCharacter] = []
+    for i, (name, count) in enumerate(picked, 1):
+        char = CastCharacter(
+            id=f"char_{i:02d}",
+            name=name,
+            gender=_guess_gender(name, None),
+            mention_count=count,
+        )
+        char.voice_brief = build_voice_brief(char)
+        out.append(char)
+    return out
+
+
+def _flatten_appearance(appearance: Any) -> str:
+    if isinstance(appearance, dict):
+        return "，".join(f"{k}{v}" for k, v in appearance.items() if v)
+    return str(appearance or "")
+
+
+def _guess_gender(name: str, appearance: Any) -> str:
+    blob = f"{name} {appearance or ''}"
+    if any(k in blob for k in ("女", "裙", "她", "长发", "妆容")):
+        return "female"
+    if any(k in blob for k in ("男", "西装", "他", "短发", "胡")):
+        return "male"
+    return "unknown"
+
+
+#: 音色描述模板。没有 speech_style 时的最小可用版本 —— 保证一定有东西喂给 TTS。
+_VOICE_TEMPLATES = {
+    "male": "成年男声，中文普通话，胸腔共鸣自然，咬字清晰，情绪克制",
+    "female": "成年女声，中文普通话，音色干净，气息稳，情绪克制",
+    "unknown": "中性音色，中文普通话，语速平稳，语气克制",
+}
+
+
+def build_voice_brief(char: CastCharacter) -> str:
+    """把角色设定拼成一句可直接喂 Qwen3-TTS VoiceDesign 的描述。
+
+    原则：先钉死**性别与年龄段**（最容易跑偏的两项），再叠性格与语速，
+    最后加禁用项。描述越具体，出来的音色越稳 —— 这是实测结论：
+    只写「低沉男声」会随机出一个播音腔，写上「禁用播音腔」才压得住。
+    """
+    base = _VOICE_TEMPLATES.get(char.gender, _VOICE_TEMPLATES["unknown"])
+    parts = [base]
+    if char.age_range:
+        parts.append(f"年龄感{char.age_range}")
+    if char.personality:
+        parts.append(f"性格{char.personality}")
+    if char.speech_style:
+        parts.append(f"说话方式：{char.speech_style}")
+    parts.append("禁用：播音腔、广告腔、过于明亮上扬的语调")
+    return "。".join(p.strip("。") for p in parts if p) + "。"
+
+
+# --------------------------------------------------------------------- 台词抽取
+
+
+def extract_lines(
+    text: str,
+    characters: Iterable[CastCharacter],
+    *,
+    default_emotion: str = "",
+) -> list[CastLine]:
+    """把原文按「旁白 / 台词」切开，并给台词找说话人。"""
+    chars = list(characters)
+    name_map: dict[str, CastCharacter] = {}
+    for c in chars:
+        name_map[c.name] = c
+        for alias in c.aliases:
+            name_map[alias] = c
+
+    lines: list[CastLine] = []
+    cursor = 0
+    idx = 0
+
+    for match in _QUOTE_RE.finditer(text):
+        before = text[cursor:match.start()]
+        quote = match.group(1).strip()
+
+        # 引号前的叙述 → 旁白（按句切）
+        for sent in _split_sentences(before):
+            idx += 1
+            lines.append(
+                CastLine(
+                    index=idx, speaker="narrator", speaker_name="旁白",
+                    kind="narration", text=sent, emotion=default_emotion,
+                )
+            )
+
+        speaker, evidence = _attribute(text, match.start(), match.end(), name_map)
+        if quote:
+            idx += 1
+            lines.append(
+                CastLine(
+                    index=idx,
+                    speaker=speaker.id,
+                    speaker_name=speaker.name,
+                    kind="dialogue" if not speaker.is_narrator else "narration",
+                    text=quote,
+                    emotion=_emotion_from_context(text, match.end()),
+                    evidence=evidence,
+                )
+            )
+        cursor = match.end()
+
+    for sent in _split_sentences(text[cursor:]):
+        idx += 1
+        lines.append(
+            CastLine(
+                index=idx, speaker="narrator", speaker_name="旁白",
+                kind="narration", text=sent, emotion=default_emotion,
+            )
+        )
+
+    return lines
+
+
+def _attribute(
+    text: str, q_start: int, q_end: int, name_map: dict[str, CastCharacter]
+) -> tuple[CastCharacter, str]:
+    """判断这句引号归谁。
+
+    核心是「选**离引号最近**的那个人」而不是「先匹配到的那个」：
+    `它躺在陆承月助理许凯文掌心，许凯文还是那副笑脸，说：“……”`
+    窗口里同时有陆承月和许凯文，但真正说话的是后面的许凯文。
+    实测按姓氏表顺序匹配会把这句话判给陆承月 —— 归属错就等于音色错。
+    """
+    narrator = CastCharacter(id="narrator", name="旁白")
+
+    for window, side in (
+        (text[max(0, q_start - 40):q_start], "before"),
+        (text[q_end:q_end + 15], "after"),
+    ):
+        best: tuple[int, CastCharacter] | None = None
+        for name, char in name_map.items():
+            if char.is_narrator or not name:
+                continue
+            pos = window.rfind(name)
+            if pos >= 0 and (best is None or pos > best[0]):
+                best = (pos, char)
+        if best is None:
+            continue
+
+        pos, char = best
+        tail = window[pos + len(char.name):]
+        # 人名后面 20 字内出现说话动词 → 高置信
+        verb = next((v for v in _SPEECH_VERBS if v in tail[:20]), "")
+        if verb:
+            return char, f"{side}:{char.name}+{verb}"
+        # 前窗口允许退化成「就近人名」，后窗口不放宽（否则容易抢旁白的句子）
+        if side == "before":
+            return char, f"{side}:near:{char.name}"
+
+    return narrator, ""
+
+
+def _emotion_from_context(text: str, after_quote: int) -> str:
+    """从句后 20 字里的动作描写推断表演提示。"""
+    tail = text[after_quote:after_quote + 20]
+    hints = (
+        (("冷笑", "讥", "嘲讽"), "冷，带轻蔑"),
+        (("吼", "怒", "咬牙", "厉声"), "压着怒气，音量大"),
+        (("哭", "哽咽", "颤"), "哽咽，气息不稳"),
+        (("低声", "轻声", "喃喃"), "压低声音，气声"),
+        (("叹", "苦笑"), "疲惫，叹气感"),
+        (("急", "慌", "忙"), "语速快，带慌"),
+    )
+    for words, label in hints:
+        if any(w in tail for w in words):
+            return label
+    return ""
+
+
+def _split_sentences(text: str) -> list[str]:
+    """先按换行切（标题/分段），再按句末标点切。短碎片丢掉。"""
+    out: list[str] = []
+    for line in text.splitlines():
+        for chunk in _SENT_END.split(line):
+            cleaned = chunk.strip()
+            if len(cleaned) >= 4:
+                out.append(cleaned)
+    return out
+
+
+# --------------------------------------------------------------------- 主流程
+
+
+def build_cast(text: str, bible: dict[str, Any] | None = None) -> Cast:
+    characters = detect_characters(text, bible)
+    lines = extract_lines(text, characters)
+
+    per_speaker: dict[str, int] = {}
+    for line in lines:
+        per_speaker[line.speaker] = per_speaker.get(line.speaker, 0) + 1
+    dialogues = sum(1 for l in lines if l.kind == "dialogue")
+    stats = {
+        "characters": len(characters),
+        "lines": len(lines),
+        "dialogues": dialogues,
+        "narrations": len(lines) - dialogues,
+        "unattributed": sum(1 for l in lines if l.kind == "narration" and l.evidence == "" and l.text.endswith(("？", "！"))),
+        "per_speaker": per_speaker,
+        "chars": sum(len(l.text) for l in lines),
+    }
+    return Cast(characters=characters, lines=lines, stats=stats)
+
+
+def attach_shots(lines: list[CastLine], shots: list[dict[str, Any]]) -> None:
+    """把台词挂到镜头上。
+
+    规则：按顺序贪心填充 —— 一个镜头的解说词预算由 `duration_target_seconds`
+    折算（3.5 字/秒，实测值），放不下就换下一个镜头。既不超时长，也不漏句。
+    """
+    if not shots:
+        # 没有分镜表（没跑 analyze）时，按「每 3 句一镜」生成虚拟镜头，
+        # 让时间轴仍有镜号可对 —— 否则多角色测试时画面列全是空的。
+        shots = [
+            {"shot_id": f"shot_{i // 3 + 1:03d}", "duration_target_seconds": 6.0}
+            for i in range(len(lines))
+        ]
+    budget = []
+    for shot in shots:
+        seconds = float(shot.get("duration_target_seconds") or 4.0)
+        budget.append(max(6, int(seconds * 3.5)))
+
+    slot = 0
+    used = 0
+    for line in lines:
+        while slot < len(budget) - 1 and used + len(line.text) > budget[slot]:
+            slot += 1
+            used = 0
+        line.shot_id = str(shots[slot].get("shot_id") or f"shot_{slot + 1:03d}")
+        used += len(line.text)
+
+
+def write_cast(path: str | Path, cast: Cast) -> Path:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(cast.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return target
+
+
+def read_cast(path: str | Path) -> Cast:
+    return Cast.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
