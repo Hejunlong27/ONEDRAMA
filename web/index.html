@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ONEDRAMA · AI 解说漫工作台</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel-2: #1e222b; --line: #2a2f3a;
+    --text: #e6e8ee; --muted: #8b93a7; --accent: #4f8cff; --ok: #3ecf8e;
+    --warn: #f5a524; --err: #f2555a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 10;
+  }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .5px; }
+  header .badge { font-size: 12px; color: var(--muted); border: 1px solid var(--line); padding: 2px 8px; border-radius: 99px; }
+  main { display: grid; grid-template-columns: 260px 1fr 340px; gap: 14px; padding: 14px; align-items: start; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .panel h2 { font-size: 13px; margin: 0 0 10px; color: var(--muted); font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+  input, textarea, select, button {
+    font: inherit; color: var(--text); background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; width: 100%;
+  }
+  textarea { resize: vertical; min-height: 64px; }
+  button { cursor: pointer; background: var(--accent); border-color: transparent; font-weight: 600; }
+  button:hover { filter: brightness(1.08); }
+  button.ghost { background: transparent; border-color: var(--line); font-weight: 400; color: var(--muted); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; }
+  .row > * { flex: 1; }
+  .list-item {
+    padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+    margin-bottom: 6px; cursor: pointer; background: var(--panel-2);
+  }
+  .list-item.active { border-color: var(--accent); background: #1b2436; }
+  .list-item .sub { font-size: 12px; color: var(--muted); }
+  .stage {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 9px; margin-bottom: 7px; background: var(--panel-2);
+  }
+  .stage .dot { width: 9px; height: 9px; border-radius: 50%; background: #414a5c; flex: none; }
+  .stage.done .dot { background: var(--ok); }
+  .stage.running .dot { background: var(--warn); animation: pulse 1.1s infinite; }
+  .stage.failed .dot { background: var(--err); }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
+  .stage .name { flex: 1; }
+  .stage .name small { display: block; color: var(--muted); font-size: 12px; }
+  .stage button { width: auto; padding: 5px 12px; font-size: 12px; }
+  .bar { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  .kv { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; padding: 3px 0; }
+  .kv span:last-child { color: var(--muted); text-align: right; word-break: break-all; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); margin-right: 4px; }
+  .tag.ok { color: var(--ok); border-color: #245c43; }
+  .tag.err { color: var(--err); border-color: #6b2b2e; }
+  .muted { color: var(--muted); font-size: 12px; }
+  a { color: var(--accent); }
+  code { background: #0b0d11; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: min(560px, 92vw); }
+  dialog::backdrop { background: #0009; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ONEDRAMA</h1>
+  <span class="badge">AI 解说漫工作台</span>
+  <span class="badge" id="zoneBadge">加载中…</span>
+  <span style="flex:1"></span>
+  <button class="ghost" style="width:auto" onclick="refreshAll()">刷新</button>
+</header>
+
+<main>
+  <!-- 左：项目 -->
+  <section class="panel">
+    <h2>项目</h2>
+    <div class="row">
+      <input id="newSlug" placeholder="项目标识（英文）" />
+      <button style="flex:0 0 64px" onclick="createProject()">新建</button>
+    </div>
+    <div id="projects" class="muted">加载中…</div>
+  </section>
+
+  <!-- 中：阶段 -->
+  <section class="panel">
+    <h2 id="projectTitle">未选择项目</h2>
+    <div id="sourceBox" style="display:none; margin-bottom:10px">
+      <textarea id="sourceText" placeholder="把小说原文粘贴到这里（至少 200 字），然后运行「导入原文」"></textarea>
+      <div class="hint">原文也可直接放到 <code>work/projects/&lt;slug&gt;/source/text.md</code></div>
+    </div>
+    <div id="stages"></div>
+  </section>
+
+  <!-- 右：状态 -->
+  <section class="panel">
+    <h2>运行环境</h2>
+    <div id="health" class="muted">加载中…</div>
+
+    <h2 style="margin-top:18px">多镜像设备</h2>
+    <div id="instances" class="muted">加载中…</div>
+    <button class="ghost" style="margin-top:8px" onclick="probeAll()">全部探活</button>
+
+    <h2 style="margin-top:18px">音色库</h2>
+    <div id="voices" class="muted">加载中…</div>
+    <button class="ghost" style="margin-top:8px" onclick="openDesign()">设计新音色</button>
+  </section>
+</main>
+
+<dialog id="designDialog">
+  <h2 style="margin-top:0">音色设计（Qwen3-TTS）</h2>
+  <div class="hint" style="margin-bottom:10px">
+    这里只负责「按文字造音色」。一条音色生成一次，后续量产由 IndexTTS 克隆，速度差 5 倍。
+  </div>
+  <label class="muted">音色名称</label>
+  <input id="voiceName" placeholder="例如：痞气猫旁白" />
+  <label class="muted" style="display:block;margin-top:8px">音色描述（越具体越好）</label>
+  <textarea id="voiceInstruct" style="min-height:96px" placeholder="中年偏老成的男声，中文普通话。沙哑带鼻音，语速慢半拍…"></textarea>
+  <label class="muted" style="display:block;margin-top:8px">试听台词</label>
+  <input id="voiceSample" value="你再不把这麻烦精带走，世界就要没了。" />
+  <div class="row" style="margin-top:14px">
+    <button id="designBtn" onclick="designVoice()">生成并入库</button>
+    <button class="ghost" style="flex:0 0 80px" onclick="document.getElementById('designDialog').close()">取消</button>
+  </div>
+  <div id="designMsg" class="hint"></div>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const api = async (path, opts = {}) => {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!res.ok) throw new Error((data && data.detail) || res.statusText);
+  return data;
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let current = null;      // 当前项目 slug
+let projectData = null;
+let stageLabels = {};
+
+// ---------------------------------------------------------------- 项目
+async function loadProjects() {
+  const list = await api('/api/projects');
+  const box = $('projects');
+  if (!list.length) { box.innerHTML = '<div class="muted">还没有项目，先新建一个</div>'; return; }
+  box.innerHTML = list.map((p) => `
+    <div class="list-item ${p.slug === current ? 'active' : ''}" onclick="selectProject('${esc(p.slug)}')">
+      <div>${esc(p.title || p.slug)}</div>
+      <div class="sub">${esc(p.slug)} · ${p.current_stage ? '下一步：' + esc(stageLabels[p.current_stage] || p.current_stage) : '全部完成'}</div>
+    </div>`).join('');
+}
+
+async function createProject() {
+  const slug = $('newSlug').value.trim();
+  if (!slug) return alert('填一个项目标识，只允许字母数字、-、_');
+  try {
+    await api('/api/projects', { method: 'POST', body: JSON.stringify({ slug, title: slug }) });
+    $('newSlug').value = '';
+    await loadProjects();
+    await selectProject(slug);
+  } catch (e) { alert('新建失败：' + e.message); }
+}
+
+async function selectProject(slug) {
+  current = slug;
+  projectData = await api('/api/projects/' + slug);
+  $('projectTitle').textContent = projectData.title + ' · ' + slug;
+  $('sourceBox').style.display = 'block';
+  renderStages();
+  await loadProjects();
+}
+
+// ---------------------------------------------------------------- 阶段
+function renderStages() {
+  const stages = Object.keys(stageLabels).length ? Object.entries(stageLabels) : [];
+  const recs = projectData ? projectData.stages : {};
+  $('stages').innerHTML = stages.map(([key, label]) => {
+    const r = recs[key] || { status: 'pending' };
+    const cls = r.status === 'done' ? 'done' : r.status === 'running' ? 'running' : r.status === 'failed' ? 'failed' : '';
+    const sub = r.status === 'failed' ? esc(r.error || '失败')
+      : r.status === 'done' ? '已完成' + (r.summary && Object.keys(r.summary).length ? ' · ' + esc(JSON.stringify(r.summary).slice(0, 60)) : '')
+      : '待运行';
+    return `<div class="stage ${cls}" id="stage-${key}">
+      <div class="dot"></div>
+      <div class="name">${esc(label)}<small>${sub}</small>
+        ${r.status === 'running' ? '<div class="bar"><i id="bar-' + key + '"></i></div>' : ''}
+      </div>
+      <button class="ghost" onclick="runStage('${key}')" ${r.status === 'running' ? 'disabled' : ''}>运行</button>
+    </div>`;
+  }).join('');
+}
+
+async function runStage(stage) {
+  if (!current) return;
+  const el = $('stage-' + stage);
+  if (el) el.classList.add('running');
+  const body = { options: {} };
+  if (stage === 'ingest') {
+    const text = $('sourceText').value.trim();
+    if (text) body.options.text = text;
+  }
+  try {
+    const { job_id } = await api(`/api/projects/${current}/run/${stage}`, {
+      method: 'POST', body: JSON.stringify(body),
+    });
+    await new Promise((resolve) => {
+      const es = new EventSource(`/api/jobs/${job_id}/events`);
+      es.onmessage = (ev) => {
+        const d = JSON.parse(ev.data);
+        const bar = $('bar-' + stage);
+        if (bar) bar.style.width = d.progress + '%';
+        const small = el && el.querySelector('small');
+        if (small) small.textContent = `${d.progress}% · ${d.message}`;
+        if (d.status === 'done' || d.status === 'failed') { es.close(); resolve(); }
+      };
+      es.onerror = () => { es.close(); resolve(); };
+    });
+  } catch (e) {
+    alert('运行失败：' + e.message);
+  }
+  await selectProject(current);
+}
+
+// ---------------------------------------------------------------- 环境
+async function loadHealth() {
+  const h = await api('/api/health');
+  stageLabels = Object.fromEntries(h.stages.map((s) => [s.key, s.label]));
+  const z = h.zones;
+  $('zoneBadge').textContent = `模型区 ${z.model_root_exists ? '就绪' : '缺失'} · 工作区 ${z.work_root_exists ? '就绪' : '未建'}`;
+  const models = Object.entries(z.models || {}).map(([k, v]) =>
+    `<div class="kv"><span>${esc(k)}</span><span>${v.exists ? '<span class="tag ok">存在</span>' : '<span class="tag err">缺失</span>'}</span></div>`).join('');
+  const svc = Object.entries(h.services || {}).map(([k, v]) =>
+    `<div class="kv"><span>${esc(k)}</span><span>${v.ready ? '<span class="tag ok">就绪</span>' : '<span class="tag err">未就绪</span>'}</span></div>`).join('');
+  $('health').innerHTML = `
+    <div class="kv"><span>模型区</span><span>${esc(z.model_root)}</span></div>
+    <div class="kv"><span>工作区</span><span>${esc(z.work_root)}</span></div>
+    ${models}${svc}
+    ${Object.entries(h.services || {}).filter(([, v]) => !v.ready && v.reasons).map(([k, v]) =>
+      `<div class="hint">${esc(k)}：${esc((v.reasons || []).join('；'))}</div>`).join('')}
+  `;
+  if (!Object.keys(stageLabels).length) return;
+  if (!current) renderStages();
+}
+
+async function loadInstances() {
+  const list = await api('/api/instances');
+  if (!list.length) { $('instances').innerHTML = '<div class="muted">未登记实例。编辑 <code>config/machines.yaml</code> 或调 POST /api/instances</div>'; return; }
+  $('instances').innerHTML = list.map((i) => {
+    const h = i.health || {};
+    const st = h.status ? `<span class="tag ${h.status === 'online' ? 'ok' : 'err'}">${esc(h.status)}</span>` : '<span class="tag">未探测</span>';
+    return `<div class="list-item">
+      <div>${esc(i.name)} ${st}</div>
+      <div class="sub">${esc(i.endpoint)} · ${esc((i.capabilities || []).join('/'))} · 并发${i.max_concurrent}</div>
+      ${h.vram_total_gb ? `<div class="sub">显存 ${h.vram_free_gb}/${h.vram_total_gb}GB · 队列 ${h.queue_running || 0}+${h.queue_pending || 0}</div>` : ''}
+      ${h.error ? `<div class="sub" style="color:var(--err)">${esc(h.error)}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function probeAll() {
+  try { await api('/api/instances?probe=true'); } catch (e) { alert(e.message); }
+  await loadInstances();
+}
+
+async function loadVoices() {
+  const v = await api('/api/voices');
+  if (!v.count) { $('voices').innerHTML = '<div class="muted">音色库为空。先设计或导入一条</div>'; return; }
+  $('voices').innerHTML = v.voices.map((x) => `
+    <div class="list-item">
+      <div>${esc(x.name)} <span class="tag ${x.source === 'design' ? 'ok' : ''}">${esc(x.source)}</span></div>
+      <div class="sub">${x.duration_seconds ? Number(x.duration_seconds).toFixed(2) + 's' : '时长未知'}</div>
+    </div>`).join('');
+}
+
+// ---------------------------------------------------------------- 音色设计
+function openDesign() { $('designMsg').textContent = ''; $('designDialog').showModal(); }
+
+async function designVoice() {
+  const name = $('voiceName').value.trim();
+  const instruct = $('voiceInstruct').value.trim();
+  if (!name || !instruct) return alert('名称和音色描述都要填');
+  const btn = $('designBtn');
+  btn.disabled = true;
+  $('designMsg').textContent = '生成中…（本机实测约 30 秒/句，首次要加载模型）';
+  try {
+    const entry = await api('/api/voices/design', {
+      method: 'POST',
+      body: JSON.stringify({
+        name, instruct,
+        sample_text: $('voiceSample').value.trim() || undefined,
+      }),
+    });
+    $('designMsg').innerHTML = `已入库：<strong>${esc(entry.name)}</strong>（${Number(entry.duration_seconds || 0).toFixed(2)}s）`;
+    await loadVoices();
+  } catch (e) {
+    $('designMsg').textContent = '失败：' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------- 启动
+async function refreshAll() {
+  try {
+    await loadHealth();
+    await loadProjects();
+    await loadInstances();
+    await loadVoices();
+    if (current) await selectProject(current);
+  } catch (e) { console.error(e); }
+}
+refreshAll();
+setInterval(() => { loadInstances().catch(() => {}); }, 15000);
+</script>
+</body>
+</html>

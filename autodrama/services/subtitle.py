@@ -1,0 +1,247 @@
+"""字幕生成（规范 §11.3 / §12.4 第 9 项）。
+
+时间戳**一律取时间线的真实音频时间**，不取剧本的预计时长。
+
+支持两种格式：
+  - SRT：通用可分发
+  - ASS：可带样式，供 FFmpeg 烧录
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from autodrama.services.timeline import Timeline
+
+
+def format_srt_time(seconds: float) -> str:
+    """转 SRT 时间戳 HH:MM:SS,mmm。"""
+    if seconds < 0:
+        raise ValueError(f"negative timestamp: {seconds}")
+    ms = int(round(seconds * 1000))
+    h, rem = divmod(ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, msec = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{msec:03d}"
+
+
+def format_ass_time(seconds: float) -> str:
+    """转 ASS 时间戳 H:MM:SS.cc（厘秒）。"""
+    if seconds < 0:
+        raise ValueError(f"negative timestamp: {seconds}")
+    cs = int(round(seconds * 100))
+    h, rem = divmod(cs, 360_000)
+    m, rem = divmod(rem, 6_000)
+    s, centi = divmod(rem, 100)
+    return f"{h:d}:{m:02d}:{s:02d}.{centi:02d}"
+
+
+@dataclass(slots=True)
+class SubtitleCue:
+    index: int
+    start: float
+    end: float
+    text: str
+    #: ★ 样式名："" (Default) | "hook" | "fast"
+    #:   hook 档（开场钩子/爆点）用放大+金黄，让观众眼睛被拽住
+    style: str = ""
+
+
+def build_cues(timeline: Timeline, *, min_duration: float = 0.4) -> list[SubtitleCue]:
+    """从时间线抽取字幕条目。
+
+    超过 `max_chars` 的长句会按标点拆分，让字幕更易读 —— 但**时间戳仍基于
+    该镜头的真实区间**，只在区间内均分，不引入虚构时间。
+    """
+    raw: list[SubtitleCue] = []
+    for item in timeline.items:
+        text = (item.subtitle_text or "").strip()
+        if not text:
+            continue
+        for chunk in split_for_subtitle(text):
+            raw.append(
+                SubtitleCue(
+                    index=0,  # 真正的序号在分配阶段生成
+                    start=item.start_seconds,
+                    end=item.end_seconds,
+                    text=chunk,
+                    # ★ 按节奏档位分配字幕样式 —— 这是"视觉重音"的落点
+                    style=_STYLE_BY_PACING.get(
+                        getattr(item, "pacing", "normal") or "normal", ""
+                    ),
+                )
+            )
+    return _distribute_within_shots(raw, timeline, min_duration=min_duration)
+
+
+def split_for_subtitle(text: str, max_chars: int = 28) -> list[str]:
+    """按中文标点拆分长句。"""
+    if len(text) <= max_chars:
+        return [text]
+    parts: list[str] = []
+    buf = ""
+    for ch in text:
+        buf += ch
+        if ch in "。！？；…" and len(buf) >= 6:
+            parts.append(buf.strip())
+            buf = ""
+        elif ch in "，、" and len(buf) >= max_chars:
+            parts.append(buf.strip())
+            buf = ""
+    if buf.strip():
+        parts.append(buf.strip())
+    return parts or [text]
+
+
+def _distribute_within_shots(
+    cues: list[SubtitleCue], timeline: Timeline, *, min_duration: float = 0.4
+) -> list[SubtitleCue]:
+    """把同一镜头内的多条字幕在该镜头的真实时间区间内均分。
+
+    若均分后每条不足 `min_duration`，则合并为一条 —— 宁可字幕长一点也不
+    让它在屏幕上闪一下就过去（短于 0.4s 的字幕实际不可读）。
+    """
+    out: list[SubtitleCue] = []
+    for item in timeline.items:
+        group = [
+            c
+            for c in cues
+            if c.start == item.start_seconds and c.end == item.end_seconds
+        ]
+        if not group:
+            continue
+
+        span = item.end_seconds - item.start_seconds
+        if len(group) > 1 and span / len(group) < min_duration:
+            group = [
+                SubtitleCue(
+                    index=0,
+                    start=item.start_seconds,
+                    end=item.end_seconds,
+                    text="".join(c.text for c in group),
+                    style=group[0].style,
+                )
+            ]
+
+        step = span / len(group)
+        for i, cue in enumerate(group):
+            out.append(
+                SubtitleCue(
+                    index=len(out) + 1,
+                    start=round(item.start_seconds + i * step, 3),
+                    end=round(item.start_seconds + (i + 1) * step, 3),
+                    text=cue.text,
+                    style=cue.style,
+                )
+            )
+    return out
+
+
+#: 节奏档位 → 字幕样式。normal/beat/hold 用默认样式，
+#: 让 hook/fast 的放大变色保持稀缺性（全片都强调等于没强调）。
+_STYLE_BY_PACING: dict[str, str] = {
+    "hook": "hook",
+    "fast": "fast",
+}
+
+
+def build_srt(cues: list[SubtitleCue]) -> str:
+    blocks = []
+    for cue in cues:
+        blocks.append(
+            f"{cue.index}\n"
+            f"{format_srt_time(cue.start)} --> {format_srt_time(cue.end)}\n"
+            f"{cue.text}\n"
+        )
+    return "\n".join(blocks)
+
+
+ASS_HEADER = """[Script Info]
+ScriptType: v4.00+
+PlayResX: {width}
+PlayResY: {height}
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,{font},{fontsize},&H00F2F2F2,&H000000FF,&H00141414,&H90000000,-1,0,0,0,100,100,0,0,1,{outline},1.5,2,{margin_l},{margin_r},{margin_v},1
+Style: Fast,{font},{fast_fontsize},&H00FFFFFF,&H000000FF,&H00141414,&H90000000,-1,0,0,0,100,100,0.8,0,1,{fast_outline},2.0,2,{margin_l},{margin_r},{margin_v},1
+Style: Hook,{font},{hook_fontsize},&H0028C8FF,&H000000FF,&H00101010,&H90000000,-1,0,0,0,100,100,1.4,0,1,{hook_outline},2.6,2,{margin_l},{margin_r},{margin_v},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+
+#: cue.style → ASS 样式名（颜色在 ASS 里是 &HAABBGGRR 反序）
+_STYLE_LABELS: dict[str, str] = {"": "Default", "fast": "Fast", "hook": "Hook"}
+
+#: 各档位的入场特效。
+#: hook 用"弹一下"（放大到 109% 再回落到 100%）—— 全片最抓眼的一处，
+#: 但只给 hook 用：到处都是强调，等于没有强调。
+_STYLE_FX: dict[str, str] = {
+    "": r"{\fad(60,60)}",
+    "fast": r"{\fad(80,50)\fscx104\fscy104\t(0,140,\fscx100\fscy100)}",
+    "hook": r"{\fad(110,80)\t(0,150,\fscx109\fscy109)\t(150,300,\fscx100\fscy100)}",
+}
+
+
+def build_ass(
+    cues: list[SubtitleCue],
+    *,
+    width: int = 1920,
+    height: int = 1080,
+    font: str = "Microsoft YaHei",
+    fontsize: int = 62,
+    hook_fontsize: int = 80,
+    fast_fontsize: int = 68,
+    outline: int = 3,
+    hook_outline: int = 5,
+    fast_outline: int = 4,
+    margin_v: int = 90,
+) -> str:
+    """生成可烧录的 ASS 字幕（三档样式）。
+
+    字号与边距按 1080p 基准设定；换分辨率时应同步调整，否则字幕会过大或过小。
+
+    ★ 三档样式是"视觉重音"的落点：
+        Hook     80px 金黄 + 弹一下   —— 开场钩子、爆点
+        Fast     68px 纯白 + 微放大   —— 快切
+        Default  62px 柔白            —— 常规叙事
+
+    字幕整体比常规视频大一号（62 而非 46–50）—— 短视频多在小屏上看。
+    """
+    header = ASS_HEADER.format(
+        width=width, height=height, font=font,
+        fontsize=fontsize,
+        hook_fontsize=hook_fontsize,
+        fast_fontsize=fast_fontsize,
+        outline=outline,
+        hook_outline=hook_outline,
+        fast_outline=fast_outline,
+        margin_l=60, margin_r=60, margin_v=margin_v,
+    )
+    lines = []
+    for cue in cues:
+        style = cue.style if cue.style in _STYLE_LABELS else ""
+        text = cue.text.replace("\n", "\\N")
+        lines.append(
+            f"Dialogue: 0,{format_ass_time(cue.start)},{format_ass_time(cue.end)},"
+            f"{_STYLE_LABELS[style]},,0,0,0,,{_STYLE_FX[style]}{text}"
+        )
+    return header + "\n".join(lines) + "\n"
+
+
+def write_srt(cues: list[SubtitleCue], path: str | Path) -> Path:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(build_srt(cues), encoding="utf-8")
+    return p
+
+
+def write_ass(cues: list[SubtitleCue], path: str | Path, **kwargs) -> Path:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(build_ass(cues, **kwargs), encoding="utf-8")
+    return p

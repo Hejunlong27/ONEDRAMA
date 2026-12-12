@@ -1,0 +1,22 @@
+# ONEDRAMA 运行依赖
+# 安装: pip install -r requirements.txt
+#
+# 注意：这里只列「工作台自身」需要的包。
+# 图像/视频推理跑在 ComfyUI 实例里，配音跑在 IndexTTS 独立环境里，
+# 音色设计跑在 transformers 4.57 隔离目录里 —— 三者的依赖都不进这个文件。
+
+# --- Web 服务 ---
+fastapi==0.168.0
+uvicorn[standard]==0.40.0
+python-multipart==0.0.20
+
+# --- 配置与校验 ---
+pydantic==2.14.1
+pydantic-settings==2.16.0
+PyYAML==6.0.3
+
+# --- 数据与 HTTP ---
+httpx==0.28.1
+
+# --- 测试 ---
+pytest==9.1.1

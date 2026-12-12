@@ -1,0 +1,61 @@
+# ONEDRAMA 分区配置 —— 模型区（只读）/ 工作区（可写）
+#
+# 三级优先级：环境变量 > 本文件 > 项目内默认（./models、./work）
+# 换机器时**只改本文件或环境变量**，业务代码一行不动。
+#
+#   Windows:  set ONEDRAMA_MODELS=E:\ai-models && set ONEDRAMA_WORK=E:\onedrama-work
+#   Linux:    export ONEDRAMA_MODELS=/data/ai-models ONEDRAMA_WORK=/data/onedrama-work
+#
+# 路径可用 ${VAR} 引用环境变量，可用 ~ 表示用户目录。
+
+[model]
+# 模型区根：建议指向空间充裕、可被多台机器共享的位置（NAS / 移动硬盘 / 大盘）
+root = "./models"
+
+[work]
+# 工作区根：本机磁盘，按项目分目录，会持续增长
+root = "./work"
+
+# ---------------------------------------------------------------------------
+# 模型清单
+# ---------------------------------------------------------------------------
+# path 两种写法：
+#   相对路径 → 基于 [model].root 解析（推荐，跨机器只换根）
+#   绝对路径 → 原样使用（适合权重已经在别处、不想搬的情况）
+#
+# ascii_path_required = true 的条目必须落在纯英文路径：
+#   wetext 底层 kaldifst 是 C++ 实现，中文路径会报「Error opening input stream」。
+
+# ---- 图像：Qwen-Image 2.1（ComfyUI 内加载，这里只登记权重位置）----
+[models.qwen_image_21]
+name = "Qwen-Image 2.1"
+path = "qwen-image-2.1"
+license = "apache-2.0"
+min_vram_gb = 16.0
+note = "ComfyUI 实例的 models/diffusion_models 下；本条目用于健康检查与跨机器提示"
+
+# ---- 视频：MiniMax H3 ----
+[models.minimax_h3]
+name = "MiniMax H3"
+path = "minimax-h3"
+license = "TO_VERIFY"
+min_vram_gb = 8.0
+note = "实际由 ComfyUI 实例加载；本条目只用于登记版本与许可，便于合规核查"
+
+# ---- 音色设计：Qwen3-TTS 12Hz 1.7B VoiceDesign ----
+[models.qwen3tts_voicedesign]
+name = "Qwen3-TTS 12Hz 1.7B VoiceDesign"
+path = "qwen-tts/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+license = "apache-2.0"
+min_vram_gb = 6.0
+note = "只负责「按文字描述造音色」，产出参考音频；量产交给 IndexTTS"
+
+# ---- 量产：IndexTTS 2.5 ----
+[models.indextts_25]
+name = "IndexTTS 2.5"
+# 绝对路径示例：权重已在本机整合包里，不搬
+path = "../models/indextts-2.5"
+license = "bilibili-model-license"
+min_vram_gb = 6.0
+ascii_path_required = false
+note = "月活>1亿或年营收>10亿需单独授权；量产配音主力"

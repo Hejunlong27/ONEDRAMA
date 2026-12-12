@@ -1,0 +1,54 @@
+# 多镜像（多台 ComfyUI / 多块 GPU）实例登记
+#
+# 调度规则：
+#   1. 只选 enabled 且声明了对应能力的实例
+#   2. 按「在跑 + 排队」深度升序，深度相同再看 priority（大的优先）
+#   3. 连续失败 3 次进入 120s 熔断冷却，期间不再派活
+#
+# token 不要写在这里 —— 只写 token_env 指向环境变量名。
+#   set XGPU_TOKEN=xxxxx
+
+version: 1
+
+instances:
+  # ---------------- 本机 4060：出图 + 配音 ----------------
+  - id: local-4060
+    name: 本机 RTX 4060
+    endpoint: http://127.0.0.1:8188
+    capabilities:
+      - image
+      - video
+    max_concurrent: 1
+    priority: 10
+    enabled: true
+    group: local
+    note: 8GB 显存；图像与视频共用，max_concurrent 必须为 1，否则两个任务互相换出会拖慢一倍
+
+  # ---------------- 示例：租用 4090D 专门跑视频 ----------------
+  # 取消注释并填真实地址即可参与调度。仙宫云实例走 SSH 端口转发时，
+  # endpoint 填转发后的 http://127.0.0.1:18188 也适用（本模块只认 HTTP）。
+  # - id: xgpu-4090d
+  #   name: 仙宫云 4090D（视频专用）
+  #   endpoint: http://127.0.0.1:18188
+  #   capabilities:
+  #     - video
+  #   max_concurrent: 2
+  #   priority: 50
+  #   enabled: false
+  #   group: cloud
+  #   auth_mode: bearer
+  #   token_env: XGPU_TOKEN
+  #   timeout_seconds: 3600
+  #   note: 视频专用；priority 高于本机，队列接近时优先派给它
+
+  # ---------------- 示例：局域网第二台机器 ----------------
+  # - id: lan-3090
+  #   name: 局域网 3090
+  #   endpoint: http://192.168.1.20:8188
+  #   capabilities:
+  #     - image
+  #   max_concurrent: 1
+  #   priority: 0
+  #   enabled: false
+  #   group: lan
+  #   note: 只出图；不开 token 时确保仅内网可达

@@ -1,0 +1,1488 @@
+{
+  "id": "54bb395d-3e60-4c94-b525-85523901575b",
+  "revision": 0,
+  "last_node_id": 494,
+  "last_link_id": 722,
+  "nodes": [
+    {
+      "id": 471,
+      "type": "TextEncodeQwenImage21",
+      "pos": [
+        969.5999145507812,
+        2302.13916015625
+      ],
+      "size": [
+        277.6528015136719,
+        273.6669006347656
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "clip",
+          "name": "clip",
+          "type": "CLIP",
+          "link": 681
+        },
+        {
+          "label": "参考图 1 (Image-1)",
+          "name": "images.image_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "vae",
+          "name": "vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": null
+        },
+        {
+          "label": "prompt",
+          "name": "prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": 711
+        },
+        {
+          "label": "negative_prompt",
+          "name": "negative_prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "negative_prompt"
+          },
+          "link": null
+        },
+        {
+          "label": "resolution",
+          "name": "resolution",
+          "type": "INT",
+          "widget": {
+            "name": "resolution"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "positive",
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            715
+          ]
+        },
+        {
+          "label": "negative",
+          "name": "negative",
+          "type": "CONDITIONING",
+          "links": [
+            716
+          ]
+        },
+        {
+          "label": "latent",
+          "name": "latent",
+          "type": "LATENT",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImage21",
+        "cnr_id": "comfy-core",
+        "ver": "0.36.0",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {
+          "prompt": true
+        },
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        "",
+        "",
+        1024
+      ],
+      "widgets_values_named": {
+        "prompt": "",
+        "negative_prompt": "",
+        "resolution": 1024
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 474,
+      "type": "EmptyLatentImage",
+      "pos": [
+        711.321533203125,
+        2798.578857421875
+      ],
+      "size": [
+        210,
+        106
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "width",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": 688
+        },
+        {
+          "label": "height",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": 689
+        },
+        {
+          "label": "batch_size",
+          "name": "batch_size",
+          "type": "INT",
+          "widget": {
+            "name": "batch_size"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "Latent",
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            718
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "EmptyLatentImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.36.0",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {
+          "width": true,
+          "height": true
+        },
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        1024,
+        1024,
+        1
+      ],
+      "widgets_values_named": {
+        "width": 1024,
+        "height": 1024,
+        "batch_size": 1
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 475,
+      "type": "VAEDecode",
+      "pos": [
+        1565.9813232421875,
+        2296.761962890625
+      ],
+      "size": [
+        230,
+        60
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "Latent",
+          "name": "samples",
+          "type": "LATENT",
+          "link": 717
+        },
+        {
+          "label": "VAE",
+          "name": "vae",
+          "type": "VAE",
+          "link": 682
+        }
+      ],
+      "outputs": [
+        {
+          "label": "图像",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            693
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode",
+        "cnr_id": "comfy-core",
+        "ver": "0.36.0",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {},
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 472,
+      "type": "CLIPLoader",
+      "pos": [
+        439.9359436035156,
+        2456.224365234375
+      ],
+      "size": [
+        485.3944396972656,
+        106
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "clip_name",
+          "name": "clip_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "clip_name"
+          },
+          "link": null
+        },
+        {
+          "label": "type",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "label": "device",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            681
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "cnr_id": "comfy-core",
+        "models": [
+          {
+            "directory_invalid": true,
+            "name": "qwen3vl_8b_int8_convrot.safetensors",
+            "directory": "text_encoders",
+            "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors"
+          }
+        ],
+        "ver": "0.36.0",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {},
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        "qwen3vl_8b_int8_convrot.safetensors",
+        "qwen_image",
+        "default"
+      ],
+      "widgets_values_named": {
+        "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+        "type": "qwen_image",
+        "device": "default"
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 473,
+      "type": "VAELoader",
+      "pos": [
+        437.06622314453125,
+        2607.922119140625
+      ],
+      "size": [
+        482.46929931640625,
+        70.76473999023438
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "vae_name",
+          "name": "vae_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "vae_name"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "VAE",
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            682
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "cnr_id": "comfy-core",
+        "models": [
+          {
+            "directory_invalid": true,
+            "name": "qwen_image_2.1_vae_bf16.safetensors",
+            "directory": "vae",
+            "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors"
+          }
+        ],
+        "ver": "0.36.0",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {},
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        "qwen_image_2.1_vae_bf16.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 481,
+      "type": "CLIPLoader",
+      "pos": [
+        -280.37591552734375,
+        2360.725341796875
+      ],
+      "size": [
+        373.8680419921875,
+        106
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "clip_name",
+          "name": "clip_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "clip_name"
+          },
+          "link": null
+        },
+        {
+          "label": "type",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "label": "device",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            703
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "cnr_id": "comfy-core",
+        "models": [
+          {
+            "name": "qwen3vl_8b_int8_convrot.safetensors",
+            "directory": "text_encoders",
+            "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors"
+          }
+        ],
+        "ver": "0.36.0",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {},
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors",
+        "qwen_image",
+        "default"
+      ],
+      "widgets_values_named": {
+        "clip_name": "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors",
+        "type": "qwen_image",
+        "device": "default"
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 488,
+      "type": "PrimitiveStringMultiline",
+      "pos": [
+        -272.9187316894531,
+        2526.371826171875
+      ],
+      "size": [
+        346.69024658203125,
+        191.74974060058594
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "value",
+          "name": "value",
+          "type": "STRING",
+          "widget": {
+            "name": "value"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            713
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline",
+        "widget_ue_connectable": {}
+      },
+      "widgets_values": [
+        "超写实商务职场摄影，超清 8K，室内现代化简约会议室，明亮柔和办公冷白光，通透干净画面。一位气质干练的年轻东亚女性白领，精致淡妆，利落低盘发，穿着合身高级哑光白色通勤西装，站姿挺拔自信，侧身面向参会人员，右手自然抬起指向投影幕布，嘴巴微张正在讲解汇报，眼神专注专业，神态从容大方，皮肤质感真实细腻，光影均匀高级。\n画面中心是超大高清投影幕布，幕布清晰明亮、无反光模糊，屏幕上是中文专业技术 PPT 页面，排版工整、字体清晰可读，页面内容为扩散模型核心技术讲解文本，尽可能详细阐述"
+      ],
+      "widgets_values_named": {
+        "value": "超写实商务职场摄影，超清 8K，室内现代化简约会议室，明亮柔和办公冷白光，通透干净画面。一位气质干练的年轻东亚女性白领，精致淡妆，利落低盘发，穿着合身高级哑光白色通勤西装，站姿挺拔自信，侧身面向参会人员，右手自然抬起指向投影幕布，嘴巴微张正在讲解汇报，眼神专注专业，神态从容大方，皮肤质感真实细腻，光影均匀高级。\n画面中心是超大高清投影幕布，幕布清晰明亮、无反光模糊，屏幕上是中文专业技术 PPT 页面，排版工整、字体清晰可读，页面内容为扩散模型核心技术讲解文本，尽可能详细阐述"
+      }
+    },
+    {
+      "id": 480,
+      "type": "TextGenerateLTX2Prompt",
+      "pos": [
+        109.542724609375,
+        2337.162109375
+      ],
+      "size": [
+        223.923828125,
+        456
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "clip",
+          "name": "clip",
+          "type": "CLIP",
+          "link": 703
+        },
+        {
+          "label": "image",
+          "name": "image",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "video",
+          "name": "video",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "audio",
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "label": "system_prompt",
+          "name": "system_prompt",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "label": "prompt",
+          "name": "prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": 713
+        },
+        {
+          "label": "max_length",
+          "name": "max_length",
+          "type": "INT",
+          "widget": {
+            "name": "max_length"
+          },
+          "link": null
+        },
+        {
+          "label": "sampling_mode",
+          "name": "sampling_mode",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "widget": {
+            "name": "sampling_mode"
+          },
+          "link": null
+        },
+        {
+          "label": "thinking",
+          "name": "thinking",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "thinking"
+          },
+          "link": null
+        },
+        {
+          "label": "use_default_template",
+          "name": "use_default_template",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "use_default_template"
+          },
+          "link": null
+        },
+        {
+          "label": "mtp",
+          "name": "mtp",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "mtp"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "generated_text",
+          "name": "generated_text",
+          "type": "STRING",
+          "links": [
+            710
+          ]
+        },
+        {
+          "label": "thinking",
+          "name": "thinking",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "TextGenerateLTX2Prompt",
+        "cnr_id": "comfy-core",
+        "ver": "0.36.0",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {},
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        "",
+        16256,
+        "on",
+        1.0000000000000004,
+        20,
+        0.9500000000000002,
+        0.05,
+        1.05,
+        999,
+        0,
+        true,
+        false,
+        "off"
+      ],
+      "widgets_values_named": {
+        "prompt": "",
+        "max_length": 16256,
+        "sampling_mode": "on",
+        "sampling_mode.temperature": 1.0000000000000004,
+        "sampling_mode.top_k": 20,
+        "sampling_mode.top_p": 0.9500000000000002,
+        "sampling_mode.min_p": 0.05,
+        "sampling_mode.repetition_penalty": 1.05,
+        "sampling_mode.seed": 999,
+        "sampling_mode.presence_penalty": 0,
+        "thinking": true,
+        "use_default_template": false,
+        "mtp": "off"
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 487,
+      "type": "SaveImage",
+      "pos": [
+        2084.907958984375,
+        2292.703125
+      ],
+      "size": [
+        311.86004638671875,
+        348.80328369140625
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "图像",
+          "name": "images",
+          "type": "IMAGE",
+          "link": 712
+        },
+        {
+          "label": "filename_prefix",
+          "name": "filename_prefix",
+          "type": "STRING",
+          "widget": {
+            "name": "filename_prefix"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "image_urls",
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        },
+        {
+          "label": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImage",
+        "widget_ue_connectable": {},
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        "ComfyUI"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "ComfyUI"
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 479,
+      "type": "SaveImageAdvanced",
+      "pos": [
+        1839.8876953125,
+        2295.34619140625
+      ],
+      "size": [
+        210,
+        130
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "link": 693
+        },
+        {
+          "label": "filename_prefix",
+          "name": "filename_prefix",
+          "type": "STRING",
+          "widget": {
+            "name": "filename_prefix"
+          },
+          "link": null
+        },
+        {
+          "label": "format",
+          "name": "format",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "widget": {
+            "name": "format"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            712
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImageAdvanced",
+        "cnr_id": "comfy-core",
+        "ver": "0.36.0",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {},
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        "Qwen_image_2.1 Turbo",
+        "png",
+        "8-bit",
+        "sRGB"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "Qwen_image_2.1 Turbo",
+        "format": "png",
+        "format.bit_depth": "8-bit",
+        "format.input_color_space": "sRGB"
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 470,
+      "type": "UNETLoader",
+      "pos": [
+        436.6143493652344,
+        2321.587646484375
+      ],
+      "size": [
+        492.41094970703125,
+        89.23526000976562
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "unet_name",
+          "name": "unet_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "unet_name"
+          },
+          "link": null
+        },
+        {
+          "label": "weight_dtype",
+          "name": "weight_dtype",
+          "type": "COMBO",
+          "widget": {
+            "name": "weight_dtype"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "模型",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            714
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "cnr_id": "comfy-core",
+        "models": [
+          {
+            "directory_invalid": true,
+            "name": "qwen_image_2.1_int8_convrot.safetensors",
+            "directory": "diffusion_models",
+            "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_int8_convrot.safetensors"
+          }
+        ],
+        "ver": "0.36.0",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {},
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        "qwen_image_2.1_turbo_int8_convrot.safetensors",
+        "default"
+      ],
+      "widgets_values_named": {
+        "unet_name": "qwen_image_2.1_turbo_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 489,
+      "type": "SamplerCustom",
+      "pos": [
+        1273.296142578125,
+        2314.064453125
+      ],
+      "size": [
+        270,
+        230
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "模型",
+          "name": "model",
+          "type": "MODEL",
+          "link": 714
+        },
+        {
+          "label": "正面条件",
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 715
+        },
+        {
+          "label": "负面条件",
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 716
+        },
+        {
+          "label": "采样器",
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 719
+        },
+        {
+          "label": "Sigmas",
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 722
+        },
+        {
+          "label": "Latent",
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 718
+        }
+      ],
+      "outputs": [
+        {
+          "label": "输出",
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            717
+          ]
+        },
+        {
+          "label": "降噪输出",
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SamplerCustom",
+        "widget_ue_connectable": {}
+      },
+      "widgets_values": [
+        true,
+        965291178312582,
+        "randomize",
+        1
+      ],
+      "widgets_values_named": {
+        "add_noise": true,
+        "noise_seed": 965291178312582,
+        "control_after_generate": "randomize",
+        "cfg": 1
+      }
+    },
+    {
+      "id": 490,
+      "type": "KSamplerSelect",
+      "pos": [
+        986.5858154296875,
+        2639.150390625
+      ],
+      "size": [
+        270,
+        58
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "label": "采样器",
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "links": [
+            719
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSamplerSelect",
+        "widget_ue_connectable": {}
+      },
+      "widgets_values": [
+        "euler"
+      ],
+      "widgets_values_named": {
+        "sampler_name": "euler"
+      }
+    },
+    {
+      "id": 13,
+      "type": "ResolutionSelector",
+      "pos": [
+        423.0975646972656,
+        2787.846923828125
+      ],
+      "size": [
+        263.8277282714844,
+        180.7466278076172
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "showAdvanced": true,
+      "inputs": [
+        {
+          "label": "aspect_ratio",
+          "name": "aspect_ratio",
+          "type": "COMBO",
+          "widget": {
+            "name": "aspect_ratio"
+          },
+          "link": null
+        },
+        {
+          "label": "megapixels",
+          "name": "megapixels",
+          "type": "FLOAT",
+          "widget": {
+            "name": "megapixels"
+          },
+          "link": null
+        },
+        {
+          "label": "multiple",
+          "name": "multiple",
+          "type": "INT",
+          "widget": {
+            "name": "multiple"
+          },
+          "link": null
+        },
+        {
+          "label": "preview",
+          "name": "preview",
+          "shape": 7,
+          "type": "RESOLUTION_PREVIEW",
+          "widget": {
+            "name": "preview"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "width",
+          "name": "width",
+          "type": "INT",
+          "links": [
+            688
+          ]
+        },
+        {
+          "label": "height",
+          "name": "height",
+          "type": "INT",
+          "links": [
+            689
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ResolutionSelector",
+        "cnr_id": "comfy-core",
+        "ver": "0.36.0",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {},
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        "16:9 (Widescreen)",
+        4,
+        8
+      ],
+      "widgets_values_named": {
+        "aspect_ratio": "16:9 (Widescreen)",
+        "megapixels": 4,
+        "multiple": 8
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 484,
+      "type": "easy showAnything",
+      "pos": [
+        419.12664794921875,
+        3046.00390625
+      ],
+      "size": [
+        538.0350341796875,
+        344.864501953125
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "输入任何",
+          "name": "anything",
+          "shape": 7,
+          "type": "*",
+          "link": 710
+        }
+      ],
+      "outputs": [
+        {
+          "label": "output",
+          "name": "output",
+          "type": "*",
+          "links": [
+            711
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy showAnything",
+        "cnr_id": "comfyui-easy-use",
+        "ver": "d9c2072a2de5f51ef9898ec50ccd4dda82e16126",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "version": "7.5.2"
+        },
+        "widget_ue_connectable": {},
+        "ttNbgOverride": {
+          "bgcolor": "#335",
+          "groupcolor": "#88A",
+          "color": "#223"
+        }
+      },
+      "widgets_values": [
+        "A modern corporate conference room is shown in a cinematic-realistic photographic style with cool white office lighting, glass walls, a dark ceiling grid, long linear LED strips, and warm recessed spotlights. In the foreground and midground, several attendees sit at a wooden meeting table, mostly seen from behind or in partial silhouette; their heads and shoulders frame the lower edge of the image. On the table are a laptop, an open notebook, papers, and a clear drinking glass with water, all rendered with soft reflections on the tabletop.\n\nThe main subject stands slightly left of center: a young adult East Asian woman, approximately in her late 20s to early 30s, with a slim build, fair skin, dark brown eyes, and neatly styled black hair pulled into a low updo with a few loose strands framing her face. She wears a fitted matte white tailored blazer and matching trousers, small silver-toned drop earrings, and polished natural makeup with defined brows, subtle eyeliner, soft blush, and muted rose lipstick. Her expression is focused and professional, with her mouth slightly open as if explaining a point. She holds a slim black presentation remote in one hand while extending her other arm toward the projection screen, pointing specifically at the slide content. Her posture is upright and confident, angled toward the audience and the screen.\n\nOn the right side, a large wall-mounted projection display dominates the scene. The screen has a pale blue-white background, a dark border, and a clean technical presentation layout with dark blue headings, light gray body text, rounded diagram cards, and thin arrow connectors. The top title reads \"扩散模型（Diffusion Model）核心技术讲解\". Beneath it, the first section heading reads \"1. 模型定义\", followed by full body text as follows: \"扩散模型是一种基于随机微分方程（SDE）或差分方程（ODE）的生成模型，通过逐步添加噪声将数据分布逐渐推向一个简单的高斯分布，再学习逆向过程从噪声中逐步恢复数据。其核心思想是“破坏—重建”：先学习如何破坏数据（前向扩散），再学习如何重建数据（反向去噪）。\"\n\nBelow the definition area, the second section heading reads \"2. 核心流程\". Four vertically stacked rounded rectangular process cards appear inside a bordered panel, connected by downward arrows. The first card contains a small noisy waveform-like image icon and the label \"T = T0\", with the caption \"初始噪声采样 x_T ~ N(0,I)\". The second card shows a partially degraded signal image and the label \"T = t_k\", with the caption \"逐步添加噪声 x_{t_k} = q(x_{t_k}|x_{t_{k-1}})\". The third card shows a more blurred noisy image and the label \"T = t_1\", with the caption \"继续添加噪声 x_{t_1} = q(x_{t_1}|x_{t_2})\". The fourth card shows a clearer reconstructed waveform-like image and the label \"T = 0\", with the caption \"去噪得到数据 x_0 = p_θ(x_{t-1}|x_t)\". A side note beside this flow reads \"q(·)为前向加噪过程（已知）\" and \"p_θ(·)为反向去噪过程（需学习）\".\n\nLower on the slide, the third section heading reads \"3. 关键特性\". The visible bullet list states \"• 生成高质量样本：通过大规模训练，扩散模型在图像、语音、文本等多模态任务上表现优异。\", \"• 训练目标清晰：最小化去噪预测与真实数据之间的差异（如均方误差）。\", \"• 灵活性高：可结合条件信息（如文本、类别标签等）进行条件生成。\", and \"• 可扩展性强：支持分层扩散、扩散Transformer、扩散概率模型等先进架构。\" At the bottom of the slide, a large rounded rectangle callout box contains the formula and statement \"目标：学习反向过程 p_θ(x_{t-1}|x_t)，使得从噪声 x_T 逐步生成高质量数据 x_0。\"\n\nThe overall environment is clean, professional, and technology-oriented, combining realistic business-meeting photography with a sharply legible educational slide about diffusion models. The composition uses a medium-wide perspective from the audience side, with the presenter in the foreground, the projection screen occupying the right half, and the attendees creating depth in the lower foreground. Lighting is soft but directional, with cool highlights on the woman’s white suit and controlled reflections on the glass and metal surfaces."
+      ],
+      "widgets_values_named": {
+        "text": "A modern corporate conference room is shown in a cinematic-realistic photographic style with cool white office lighting, glass walls, a dark ceiling grid, long linear LED strips, and warm recessed spotlights. In the foreground and midground, several attendees sit at a wooden meeting table, mostly seen from behind or in partial silhouette; their heads and shoulders frame the lower edge of the image. On the table are a laptop, an open notebook, papers, and a clear drinking glass with water, all rendered with soft reflections on the tabletop.\n\nThe main subject stands slightly left of center: a young adult East Asian woman, approximately in her late 20s to early 30s, with a slim build, fair skin, dark brown eyes, and neatly styled black hair pulled into a low updo with a few loose strands framing her face. She wears a fitted matte white tailored blazer and matching trousers, small silver-toned drop earrings, and polished natural makeup with defined brows, subtle eyeliner, soft blush, and muted rose lipstick. Her expression is focused and professional, with her mouth slightly open as if explaining a point. She holds a slim black presentation remote in one hand while extending her other arm toward the projection screen, pointing specifically at the slide content. Her posture is upright and confident, angled toward the audience and the screen.\n\nOn the right side, a large wall-mounted projection display dominates the scene. The screen has a pale blue-white background, a dark border, and a clean technical presentation layout with dark blue headings, light gray body text, rounded diagram cards, and thin arrow connectors. The top title reads \"扩散模型（Diffusion Model）核心技术讲解\". Beneath it, the first section heading reads \"1. 模型定义\", followed by full body text as follows: \"扩散模型是一种基于随机微分方程（SDE）或差分方程（ODE）的生成模型，通过逐步添加噪声将数据分布逐渐推向一个简单的高斯分布，再学习逆向过程从噪声中逐步恢复数据。其核心思想是“破坏—重建”：先学习如何破坏数据（前向扩散），再学习如何重建数据（反向去噪）。\"\n\nBelow the definition area, the second section heading reads \"2. 核心流程\". Four vertically stacked rounded rectangular process cards appear inside a bordered panel, connected by downward arrows. The first card contains a small noisy waveform-like image icon and the label \"T = T0\", with the caption \"初始噪声采样 x_T ~ N(0,I)\". The second card shows a partially degraded signal image and the label \"T = t_k\", with the caption \"逐步添加噪声 x_{t_k} = q(x_{t_k}|x_{t_{k-1}})\". The third card shows a more blurred noisy image and the label \"T = t_1\", with the caption \"继续添加噪声 x_{t_1} = q(x_{t_1}|x_{t_2})\". The fourth card shows a clearer reconstructed waveform-like image and the label \"T = 0\", with the caption \"去噪得到数据 x_0 = p_θ(x_{t-1}|x_t)\". A side note beside this flow reads \"q(·)为前向加噪过程（已知）\" and \"p_θ(·)为反向去噪过程（需学习）\".\n\nLower on the slide, the third section heading reads \"3. 关键特性\". The visible bullet list states \"• 生成高质量样本：通过大规模训练，扩散模型在图像、语音、文本等多模态任务上表现优异。\", \"• 训练目标清晰：最小化去噪预测与真实数据之间的差异（如均方误差）。\", \"• 灵活性高：可结合条件信息（如文本、类别标签等）进行条件生成。\", and \"• 可扩展性强：支持分层扩散、扩散Transformer、扩散概率模型等先进架构。\" At the bottom of the slide, a large rounded rectangle callout box contains the formula and statement \"目标：学习反向过程 p_θ(x_{t-1}|x_t)，使得从噪声 x_T 逐步生成高质量数据 x_0。\"\n\nThe overall environment is clean, professional, and technology-oriented, combining realistic business-meeting photography with a sharply legible educational slide about diffusion models. The composition uses a medium-wide perspective from the audience side, with the presenter in the foreground, the projection screen occupying the right half, and the attendees creating depth in the lower foreground. Lighting is soft but directional, with cool highlights on the woman’s white suit and controlled reflections on the glass and metal surfaces."
+      },
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 494,
+      "type": "ManualSigmas",
+      "pos": [
+        987.5172119140625,
+        2750.785888671875
+      ],
+      "size": [
+        268.8768005371094,
+        58
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "label": "SIGMAS",
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            722
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ManualSigmas",
+        "widget_ue_connectable": {}
+      },
+      "widgets_values": [
+        "1.0,0.978453,0.95418,0.926626,0.89508,0.845148,0.704534,0.414568,0"
+      ],
+      "widgets_values_named": {
+        "sigmas": "1.0,0.978453,0.95418,0.926626,0.89508,0.845148,0.704534,0.414568,0"
+      }
+    }
+  ],
+  "links": [
+    [
+      681,
+      472,
+      0,
+      471,
+      0,
+      "CLIP"
+    ],
+    [
+      682,
+      473,
+      0,
+      475,
+      1,
+      "VAE"
+    ],
+    [
+      688,
+      13,
+      0,
+      474,
+      0,
+      "INT"
+    ],
+    [
+      689,
+      13,
+      1,
+      474,
+      1,
+      "INT"
+    ],
+    [
+      710,
+      480,
+      0,
+      484,
+      0,
+      "STRING"
+    ],
+    [
+      711,
+      484,
+      0,
+      471,
+      3,
+      "STRING"
+    ],
+    [
+      712,
+      479,
+      0,
+      487,
+      0,
+      "IMAGE"
+    ],
+    [
+      714,
+      470,
+      0,
+      489,
+      0,
+      "MODEL"
+    ],
+    [
+      715,
+      471,
+      0,
+      489,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      716,
+      471,
+      1,
+      489,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      717,
+      489,
+      0,
+      475,
+      0,
+      "LATENT"
+    ],
+    [
+      718,
+      474,
+      0,
+      489,
+      5,
+      "LATENT"
+    ],
+    [
+      719,
+      490,
+      0,
+      489,
+      3,
+      "SAMPLER"
+    ],
+    [
+      722,
+      494,
+      0,
+      489,
+      4,
+      "SIGMAS"
+    ],
+    [
+      703,
+      481,
+      0,
+      480,
+      0,
+      "CLIP"
+    ],
+    [
+      713,
+      488,
+      0,
+      480,
+      5,
+      "STRING"
+    ],
+    [
+      693,
+      475,
+      0,
+      479,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 38,
+      "title": "Models",
+      "bounding": [
+        416.6726989746094,
+        2260.531005859375,
+        527.4763793945312,
+        448.6757507324219
+      ],
+      "color": "#3f789e",
+      "flags": {}
+    },
+    {
+      "id": 39,
+      "title": "Image Size",
+      "bounding": [
+        417.9727478027344,
+        2724.141357421875,
+        524.9526977539062,
+        276.07769775390625
+      ],
+      "color": "#3f789e",
+      "flags": {}
+    },
+    {
+      "id": 40,
+      "title": "PE",
+      "bounding": [
+        -290.37591552734375,
+        2264.83154296875,
+        694.036376953125,
+        519.5999755859375
+      ],
+      "color": "#3f789e",
+      "flags": {}
+    },
+    {
+      "id": 41,
+      "title": "Doc_workBox",
+      "bounding": [
+        -285.4281311035156,
+        2074.310546875,
+        791.0369873046875,
+        173.30148315429688
+      ],
+      "color": "#3f789e",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "VHS_KeepIntermediate": true,
+    "links_added_by_ue": [],
+    "KKvideo_latentpreview": false,
+    "VHS_MetadataImage": true,
+    "ue_links": [],
+    "KKvideo_latentpreviewrate": 0,
+    "pixaromaGroups": [],
+    "0246.VERSION": [
+      0,
+      0,
+      4
+    ],
+    "VHS_latentpreviewrate": 0,
+    "frontendVersion": "1.55.14",
+    "VHS_latentpreview": false,
+    "ds": {
+      "scale": 0.4736244074476705,
+      "offset": [
+        905.0554722713667,
+        -1306.3790578892977
+      ]
+    }
+  },
+  "version": 0.4
+}
