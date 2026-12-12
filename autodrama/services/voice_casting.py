@@ -17,6 +17,7 @@ Qwen3-TTS 占 4.18GB，IndexTTS 占 3.8GB，8GB 卡装不下两个。
 
 from __future__ import annotations
 
+import json
 import re
 import urllib.error
 import urllib.request
@@ -41,12 +42,16 @@ class CastingReport:
     reused: int = 0
     failed: list[tuple[str, str]] = None  # type: ignore[assignment]
     mapping: dict[str, str] = None  # type: ignore[assignment]
+    #: 设计结束后显存释放结果，供 UI/日志核对
+    released: dict[str, Any] = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
         if self.failed is None:
             self.failed = []
         if self.mapping is None:
             self.mapping = {}
+        if self.released is None:
+            self.released = {}
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -54,15 +59,17 @@ class CastingReport:
             "reused": self.reused,
             "failed": [{"character": n, "error": e} for n, e in self.failed],
             "mapping": self.mapping,
+            "released": self.released,
         }
 
 
 def _index_tts_running(base_url: str = "http://127.0.0.1:9880") -> bool:
-    """探测配音服务是否在跑 —— 在跑就说明显存被占，设计会 OOM。"""
+    """探测配音服务是否**已加载模型**（仅活着但未加载不算占显存）。"""
     try:
         with urllib.request.urlopen(f"{base_url.rstrip('/')}/health", timeout=3) as resp:
-            return resp.status == 200
-    except (urllib.error.URLError, OSError):
+            data = json.loads(resp.read().decode("utf-8"))
+            return bool(data.get("ready"))
+    except (urllib.error.URLError, OSError, json.JSONDecodeError):
         return False
 
 
@@ -97,10 +104,10 @@ def design_cast_voices(
 
     if _index_tts_running(tts_url):
         raise CastingError(
-            f"检测到 IndexTTS 服务在 {tts_url} 正在运行。\n"
-            "Qwen3-TTS（4.18GB）与 IndexTTS（3.8GB）在 8GB 显存上不能共存，"
-            "同时跑会 CUDA error。\n"
-            "操作：先停掉配音服务，跑完本阶段再启动。"
+            f"检测到 IndexTTS 已加载模型（{tts_url}），显存被占 3.8GB。\n"
+            "Qwen3-TTS 需要 4.18GB，8GB 卡上两者相加必定 CUDA error。\n"
+            "操作：先停掉 IndexTTS 服务，设计完音色再启动 —— 它冷启动要 ~100 秒，"
+            "所以不做自动停。"
         )
 
     targets = [
@@ -148,6 +155,15 @@ def design_cast_voices(
         finally:
             if tmp.exists():
                 tmp.unlink()
+
+    # ★ 设计完立刻把模型卸掉，把显存让给 IndexTTS 量产。
+    #   这一步不能省：用户下一步就是跑 tts，不卸载必 CUDA error。
+    try:
+        from autodrama.services.gpu_lease import release_voice_design
+
+        report.released = release_voice_design()
+    except Exception as exc:  # noqa: BLE001 - 卸载失败不该判定设计失败
+        report.released = {"unloaded": False, "reason": f"{type(exc).__name__}: {exc}"}
 
     progress(100, f"完成：新设计 {report.designed}，复用 {report.reused}，失败 {len(report.failed)}")
     return report

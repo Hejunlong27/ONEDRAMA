@@ -35,6 +35,7 @@ transformers 4.57.3 / tokenizers / huggingface_hub 三个包），主环境一�
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import struct
@@ -139,6 +140,24 @@ class TTSEngine:
             self._sample_rate = int(sr)
             return _to_wav_bytes(outputs, self._sample_rate, self._torch)
 
+    def unload(self) -> dict[str, Any]:
+        """释放模型并清 CUDA 缓存，把显存让给 IndexTTS。
+
+        为什么必须显式做：8GB 卡上 Qwen3-TTS（4.18GB）与 IndexTTS（3.8GB）
+        共存会直接 CUDA error。设计完音色立刻卸载，量产阶段才能跑得动。
+        本服务不退出，下次请求会重新加载（约 7s，可接受）。
+        """
+        with self._lock:
+            had_model = self._model is not None
+            self._model = None
+            if self._torch is not None:
+                self._torch.cuda.empty_cache()
+            gc.collect()
+            free = None
+            if self._torch is not None and self._torch.cuda.is_available():
+                free = round(self._torch.cuda.mem_get_info()[0] / 1e9, 2)
+        return {"unloaded": had_model, "vram_free_gb": free}
+
     def health(self) -> dict[str, Any]:
         info: dict[str, Any] = {
             "ready": self._model is not None,
@@ -203,7 +222,17 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, b'{"error":"not found"}', "application/json")
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path.split("?")[0] != "/design":
+        path = self.path.split("?")[0]
+        if path == "/unload":
+            try:
+                payload = json.dumps(self.engine.unload(), ensure_ascii=False).encode("utf-8")
+                self._send(200, payload, "application/json; charset=utf-8")
+            except Exception as exc:  # noqa: BLE001
+                detail = json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False)
+                self._send(500, detail.encode("utf-8"), "application/json; charset=utf-8")
+            return
+
+        if path != "/design":
             self._send(404, b'{"error":"not found"}', "application/json")
             return
         try:

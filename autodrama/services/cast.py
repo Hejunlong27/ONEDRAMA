@@ -460,12 +460,15 @@ def attach_shots(lines: list[CastLine], shots: list[dict[str, Any]]) -> None:
     折算（3.5 字/秒，实测值），放不下就换下一个镜头。既不超时长，也不漏句。
     """
     if not shots:
-        # 没有分镜表（没跑 analyze）时，按「每 3 句一镜」生成虚拟镜头，
-        # 让时间轴仍有镜号可对 —— 否则多角色测试时画面列全是空的。
-        shots = [
-            {"shot_id": f"shot_{i // 3 + 1:03d}", "duration_target_seconds": 6.0}
-            for i in range(len(lines))
-        ]
+        # 没有分镜表（没跑 analyze）时按「每 3 句一镜」直接分配。
+        #
+        # ⚠️ 这里不能用「先造 shots 列表再走预算贪心」的写法：
+        # 那样 shot_id 会按 i//3 重复，而贪心的 slot 一路涨到末尾，
+        # 最后大半句子的 shot_id 都落到同一个值上 —— 直接后果是
+        # segment_id 撞车、音频文件互相覆盖，听感变成「同一句反复播」。
+        for i, line in enumerate(lines):
+            line.shot_id = f"shot_{i // 3 + 1:03d}"
+        return
     budget = []
     for shot in shots:
         seconds = float(shot.get("duration_target_seconds") or 4.0)

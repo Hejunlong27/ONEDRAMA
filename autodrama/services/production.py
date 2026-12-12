@@ -368,7 +368,7 @@ def _stage_cast(ctx: StageContext) -> dict[str, Any]:
     有 story.json 就用它的角色表（LLM 产出，准）；没有就走规则引擎兜底。
     这一步是后面多角色配音的唯一角色真相源 —— 音色、字幕、时间轴都读它。
     """
-    from autodrama.services.cast import attach_shots, build_cast, write_cast
+    from autodrama.services.cast import attach_shots, build_cast, read_cast, write_cast
 
     text = (ctx.dir / "source" / "text.md").read_text(encoding="utf-8")
     try:
@@ -379,6 +379,19 @@ def _stage_cast(ctx: StageContext) -> dict[str, Any]:
     bible = story.get("bible") if isinstance(story, dict) else None
     cast = build_cast(text, bible)
     attach_shots(cast.lines, story.get("shots") or [])
+
+    # 重跑 cast 时保留已绑定的音色 —— 否则每次重抽台词都要重新设计 5 条音色，
+    # 白花 5 分钟 GPU，而且新音色和之前听过的又不一样。
+    old_path = ctx.dir / "cast" / "cast.json"
+    if old_path.exists():
+        try:
+            previous = read_cast(old_path)
+            by_name = {c.name: c.voice_id for c in previous.characters if c.voice_id}
+            for char in cast.characters:
+                if not char.voice_id and by_name.get(char.name):
+                    char.voice_id = by_name[char.name]
+        except Exception:  # noqa: BLE001 - 旧文件坏了不该拦住重跑
+            pass
     write_cast(ctx.dir / "cast" / "cast.json", cast)
 
     ctx.progress(100, f"{len(cast.characters)} 角色 / {len(cast.lines)} 句")
@@ -453,12 +466,17 @@ def _stage_segment(ctx: StageContext) -> dict[str, Any]:
 
     script = ctx.read_json("script/lines.json")
     out: list[dict[str, Any]] = []
+    # ★ segment_id 必须**全局唯一**：它同时是音频文件名和缓存键。
+    #   早前用 f"{shot_id}_{idx}" 派生，虚拟镜头编号一重复就撞车，
+    #   后写的段覆盖前面的 wav，听感变成「同一句反复播」—— 这个坑踩过一次。
+    seq = 0
     for line in script["lines"]:
         segments = split_respecting_quotes(line["text"])
         for idx, seg in enumerate(segments):
+            seq += 1
             out.append(
                 {
-                    "segment_id": f"{line['shot_id']}_{idx:02d}",
+                    "segment_id": f"seg_{seq:04d}",
                     "shot_id": line["shot_id"],
                     "text": seg.text if hasattr(seg, "text") else str(seg),
                     "emotion": line.get("emotion", ""),
@@ -629,6 +647,11 @@ def _stage_tts(ctx: StageContext) -> dict[str, Any]:
     segments = ctx.read_json("script/segments.json")["segments"]
     lib = VoiceLibrary(ctx.zone.work_root / "voices")
     voice_map: dict[str, str] = ctx.state.settings.get("voice_map") or {}
+
+    # 量产前先把音色设计服务的显存要回来（顺序：先设计、后量产）
+    from autodrama.services.gpu_lease import ensure_tts_can_run
+
+    ensure_tts_can_run()
 
     provider = IndexTTS25Provider(
         base_url=ctx.options.get("tts_url")
