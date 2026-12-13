@@ -144,7 +144,10 @@ class ComfyMusicProvider:
                 raise MusicError(f"/prompt 响应缺少 prompt_id: {str(resp)[:300]}")
             return f"{instance.id}::{prompt_id}"
 
-        return self.registry.run_with_failover(self.capability, _do)
+        # run_with_failover 返回 (instance, result) —— 只取 task_id，
+        # 实例信息已经编码在 "<instance_id>::<prompt_id>" 里了
+        _, task_id = self.registry.run_with_failover(self.capability, _do)
+        return task_id
 
     # ------------------------------------------------------------------ 等待
 

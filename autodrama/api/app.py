@@ -377,6 +377,44 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"deleted": voice_id}
 
+    # ------------------------------------------------------------ GPU 串行队列
+
+    @app.get("/api/gpu/queue")
+    def gpu_queue_stats() -> dict[str, Any]:
+        """单卡串行队列的实时状态。
+
+        这个端点的存在意义是排障：当用户觉得「卡住了」，先看是在排队、
+        在跑、还是上一个任务的显存还没让出来。
+        """
+        from autodrama.core.serial_queue import gpu_queue
+
+        return gpu_queue().stats()
+
+    @app.post("/api/gpu/queue/cancel/{task_id}")
+    def gpu_queue_cancel(task_id: str) -> dict[str, Any]:
+        from autodrama.core.serial_queue import gpu_queue
+
+        return {"cancelled": gpu_queue().cancel(task_id)}
+
+    # ------------------------------------------------------------ GPU 串行队列
+
+    @app.get("/api/gpu/queue")
+    def gpu_queue_stats() -> dict[str, Any]:
+        """单卡串行队列的实时状态。
+
+        这个端点的存在意义是排障：当用户觉得「卡住了」，先看是在排队、
+        在跑、还是上一个任务的显存还没让出来。
+        """
+        from autodrama.core.serial_queue import gpu_queue
+
+        return gpu_queue().stats()
+
+    @app.post("/api/gpu/queue/cancel/{task_id}")
+    def gpu_queue_cancel(task_id: str) -> dict[str, Any]:
+        from autodrama.core.serial_queue import gpu_queue
+
+        return {"cancelled": gpu_queue().cancel(task_id)}
+
     # ------------------------------------------------------------ 时间轴编辑
 
     @app.get("/api/projects/{slug}/timeline")

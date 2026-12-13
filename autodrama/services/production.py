@@ -566,7 +566,15 @@ def _stage_images(ctx: StageContext) -> dict[str, Any]:
             client.download_image(images[0], target)
             return str(target)
 
-        registry.run_with_failover("image", _run)
+        # 进全局串行队列：跨项目也只占一块卡（8GB 上并行只会互相换出）
+        from autodrama.core.serial_queue import TaskKind, gpu_queue
+
+        gpu_queue().run(
+            lambda: registry.run_with_failover("image", _run),
+            kind=TaskKind.IMAGE,
+            label=f"image:{shot['shot_id']}",
+            timeout_seconds=float(ctx.options.get("image_timeout") or 900),
+        )
         done.append(shot["shot_id"])
         ctx.progress(int(i / max(1, len(shots)) * 100), f"出图 {i}/{len(shots)}")
 
@@ -599,7 +607,14 @@ def _stage_videos(ctx: StageContext) -> dict[str, Any]:
             first_frame=first_frame if first_frame.exists() else None,
             duration_seconds=shot.get("duration_target_seconds"),
         )
-        result = provider.generate(request)
+        from autodrama.core.serial_queue import TaskKind, gpu_queue
+
+        result = gpu_queue().run(
+            lambda: provider.generate(request),
+            kind=TaskKind.VIDEO,
+            label=f"video:{shot['shot_id']}",
+            timeout_seconds=float(ctx.options.get("video_timeout") or 1800),
+        )
         if not result.ok:
             raise StageError(
                 f"镜头 {shot['shot_id']} 视频生成失败: {result.error_code}: {result.error_message}"
@@ -635,12 +650,19 @@ def _stage_voices(ctx: StageContext) -> dict[str, Any]:
     want_design = ctx.options.get("design", True)
 
     if want_design:
-        report = design_cast_voices(
+        from autodrama.core.serial_queue import TaskKind, gpu_queue
+
+        report = gpu_queue().run(
+            lambda: design_cast_voices(
             cast,
             lib,
             force=bool(ctx.options.get("force")),
             only=ctx.options.get("only") or None,
-            progress=ctx.progress,
+                progress=ctx.progress,
+            ),
+            kind=TaskKind.VOICE_DESIGN,
+            label="voice_design",
+            timeout_seconds=float(ctx.options.get("design_timeout") or 3600),
         )
         write_cast(cast_path, cast)
         if report.failed:
@@ -702,9 +724,16 @@ def _stage_tts(ctx: StageContext) -> dict[str, Any]:
         out = audio_dir / f"{seg['segment_id']}.wav"
         emotion = _emotion_from_hint(seg.get("emotion", ""))
 
-        result = provider.synthesize(
-            request=_tts_request(seg["text"], str(ref), emotion),
-            output_path=out,
+        from autodrama.core.serial_queue import TaskKind, gpu_queue
+
+        result = gpu_queue().run(
+            lambda: provider.synthesize(
+                request=_tts_request(seg["text"], str(ref), emotion),
+                output_path=out,
+            ),
+            kind=TaskKind.TTS,
+            label=f"tts:{seg['segment_id']}",
+            timeout_seconds=float(ctx.options.get("tts_timeout") or 300),
         )
         if not result.ok:
             raise StageError(f"第 {i} 段配音失败: {result.error_message}")
