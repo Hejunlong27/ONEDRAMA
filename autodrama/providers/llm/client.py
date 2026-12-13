@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import re
 import time
 import urllib.error
@@ -130,7 +131,7 @@ class LLMClient:
         api_key: str,
         model: str,
         *,
-        timeout_seconds: int = 180,
+        timeout_seconds: int = 300,
         max_retries: int = 3,
         extra_headers: dict[str, str] | None = None,
         backoff_seconds: tuple[int, ...] = (2, 5, 12),
@@ -201,6 +202,12 @@ class LLMClient:
                 if exc.code not in RETRYABLE_STATUS:
                     raise LLMError(f"LLM HTTP {exc.code}: {detail}") from exc
                 last_error = f"HTTP {exc.code}: {detail}"
+            except (TimeoutError, socket.timeout) as exc:
+                # ★ 关键：读超时抛的是 TimeoutError，**不是** URLError 的子类。
+                #   不单独接住的话，它就是「不可重试的致命错」——分卷实测里
+                #   第 2 卷正是这样整卷丢掉的。读超时天然可重试：请求可能已生成，
+                #   重发只是多花一次 token，比丢一整卷便宜得多。
+                last_error = f"timeout after {self.timeout_seconds}s: {exc}"
             except urllib.error.URLError as exc:
                 last_error = f"network: {_redact(str(exc.reason), self._api_key)}"
             except (json.JSONDecodeError, KeyError, IndexError) as exc:
@@ -218,7 +225,7 @@ class LLMClient:
         *,
         temperature: float = 0.3,
         max_tokens: int | None = None,
-        repair_attempts: int = 1,
+        repair_attempts: int = 2,
     ) -> tuple[Any, LLMResponse]:
         """要求模型返回 JSON 并解析。
 

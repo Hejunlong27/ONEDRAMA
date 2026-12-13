@@ -33,53 +33,56 @@ sudo apt-get install -y python3.11 python3.11-venv python3.11-dev \
 
 ---
 
-## 3. 权重与 tela 二进制（合计约 40.6 GB）
+## 3. 权重与 tela 二进制（全部走网盘，约 40.6 GB）
 
-目标目录：`/data/tela/models/{diffusion_models,text_encoders,vae,loras}`
+网盘位置：`我的应用数据 / bdpan / onedrama_deploy /`
 
-| 文件 | 大小 | 直链 |
-|---|---|---|
-| `diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors` | 20.97 GB | `https://hf-mirror.com/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors` |
-| `text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors` | 14.73 GB | `https://hf-mirror.com/sfumato-ai/MiniMax-H3-INT4/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors` |
-| `vae/minimax_h3_video_vae_int8_convrot.safetensors` | 2.81 GB | `https://hf-mirror.com/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors` |
-| `vae/minimax_h3_audio_vae_fp32.safetensors` | 0.61 GB | `https://hf-mirror.com/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors` |
-| `loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` | 1.96 GB | `https://hf-mirror.com/Comfy-Org/MiniMax-H3/resolve/main/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` |
+```
+onedrama_deploy/
+├── diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors   20.97 GB
+├── text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors      27.14 GB
+├── text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors              14.73 GB
+├── vae/minimax_h3_video_vae_int8_convrot.safetensors                   2.81 GB
+├── vae/minimax_h3_audio_vae_fp32.safetensors                          0.61 GB
+├── loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors     1.96 GB
+├── tela/tela-linux-x86_64-cu128.tar.gz                                0.63 GB
+├── install_from_netdisk.sh        还原与落位脚本（见第 5 节）
+├── SHA256SUMS.txt                 校验清单（上传完成后生成）
+└── ONEDRAMA_DEPLOY_README.md      本文件
+```
 
 **两个不能踩的坑**
 
-1. text encoder 不能用 `nvfp4`：tela 对 `nvfp4/nvfp4a8` 硬性要求 `sm_120/sm_121`（Blackwell）。
-   4090D 是 `sm_89`，只能用 W4A8（int4）。ComfyUI 能用 nvfp4 是因为它会反量化。
+1. text encoder 必须用 `int4`（W4A8）。tela 对 `nvfp4/nvfp4a8` 硬性要求 `sm_120/sm_121`（Blackwell），
+   4090D 是 `sm_89`。ComfyUI 能用 nvfp4 是因为它会反量化，tela 是原生 kernel 直读量化格式。
 2. LoRA 文件名**没有 `768p`**。官方文档写的是 `..._8step_v1.0_768p_comfyui_bf16`，
-   仓库里实际是 `..._8step_v1.0_comfyui_bf16`，按文档下载会 404。
+   仓库里实际是 `..._8step_v1.0_comfyui_bf16`，照文档下载会 404。
 
-### tela 二进制（v0.5.20，实测可用）
+### 3.1 在镜像里把文件取下来
+
+用 bdpan CLI（镜像内需要先装并登录，同本机流程）：
 
 ```bash
-curl -L --retry 5 -C - -o /tmp/tela.tar.gz \
-  https://github.com/sfumato-ai/tela/releases/download/v0.5.20/tela-linux-x86_64-cu128.tar.gz
-mkdir -p /opt/tela && tar -xzf /tmp/tela.tar.gz -C /opt/tela
-chmod +x /opt/tela/bin/tela && /opt/tela/bin/tela --version
+bdpan download onedrama_deploy /data/incoming
 ```
 
-资产名已从 Releases API 核实：Linux 包是 `tela-linux-x86_64-cu128.tar.gz`（629.0 MB）。
-同版本还有 `cu134` 变体，驱动新可用；以及独立的 `libtela_w4a4-*.so`（W4A4 加速库，
-sm_89 可用，非必需）。
+或用网页端把整个 `onedrama_deploy` 目录下载到 `/data/incoming`。
+下载完成后 `/data/incoming` 的结构应与上面完全一致。
 
-### 必须自己写的 preset（`spark=on` 只能放这里）
+### 3.2 落位
 
-`/opt/tela/presets/onedrama.txt`：
-
-```
-checkpoint=minimax_h3_fl2va_pruned_int8_convrot.safetensors
-lora=minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:1.0:fold
-knots=1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0
-spark=on
+```bash
+bash /data/incoming/install_from_netdisk.sh --src /data/incoming --root /data/tela/models
 ```
 
-v0.5.20 的 `render` 子命令**没有** `--spark` 开关，走 CLI 传不进去，会退回 dense 注意力
-（日志出现 `attention dense`，长序列明显变慢）。
+脚本做四件事：整文件直拷（或按片号拼接分片）→ SHA256 校验 → 落位到
+`diffusion_models/ text_encoders/ vae/ loras/` → 解压 tela 并写
+`presets/onedrama.txt`（含 `spark=on`），最后逐项复核大小。
 
----
+`bdpan upload` 没有续传，且单次请求约 30 分钟超时；实测本机上行 4 MB/s 时
+30 分钟只能传约 7.2 GB。本次交付按**整文件直传**，上传用时约 2.6 小时
+（14.73 GB ≈ 63 分钟、20.97 GB ≈ 87 分钟）。如果你在镜像里下载时中断，
+`bdpan download` 是否支持续传尚未验证 —— 断了大不了重下该文件。
 
 ## 4. 环境变量
 
@@ -147,35 +150,4 @@ TELA_MODELS=/data/tela/models TELA_CACHE=/data/tela/cache COMFYUI_MODELS=off \
 
 ---
 
-## 7. 不依赖脚本的一键下载（可直接粘贴）
-
-```bash
-export M=https://hf-mirror.com
-mkdir -p /data/tela/models/{diffusion_models,text_encoders,vae,loras}
-
-curl -L --retry 8 --retry-all-errors -C - --speed-limit 20480 --speed-time 90 \
-  -o /data/tela/models/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors \
-  $M/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors
-
-curl -L --retry 8 --retry-all-errors -C - --speed-limit 20480 --speed-time 90 \
-  -o /data/tela/models/text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors \
-  $M/sfumato-ai/MiniMax-H3-INT4/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors
-
-curl -L --retry 8 --retry-all-errors -C - --speed-limit 20480 --speed-time 90 \
-  -o /data/tela/models/vae/minimax_h3_video_vae_int8_convrot.safetensors \
-  $M/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors
-
-curl -L --retry 8 --retry-all-errors -C - --speed-limit 20480 --speed-time 90 \
-  -o /data/tela/models/vae/minimax_h3_audio_vae_fp32.safetensors \
-  $M/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors
-
-curl -L --retry 8 --retry-all-errors -C - --speed-limit 20480 --speed-time 90 \
-  -o /data/tela/models/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors \
-  $M/Comfy-Org/MiniMax-H3/resolve/main/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors
-```
-
-校验大小（预期：20900 / 14700 / 2800 / 600 / 1900 MB 以上）：
-
-```bash
-ls -l --block-size=M /data/tela/models/*/*.safetensors
-```
+（按用户要求，权重不经 hf-mirror，全部走网盘中转；本节原有直链已删除。）

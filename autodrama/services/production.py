@@ -907,6 +907,35 @@ def _video_backend_name(ctx: StageContext) -> str:
         return "comfy"
 
 
+def _tela_quant(ctx: StageContext) -> dict[str, str]:
+    """决定 tela 的三处量化档：DiT / text encoder / 视频 VAE 解码。
+
+    ## 为什么要有这一层（而不是在调用点写死）
+
+    text encoder 的档位取决于**机器**，不取决于代码：
+      - 8 GB 卡的笔记本只能 w4a8（14.73 GB 权重）
+      - 24 GB 卡 + 56 GB 内存可以用 int8（27.14 GB），画质更好
+
+    tela 自己的 `text=auto` 按「nvfp4 → int4 → int8」顺序挑，
+    所以只放 int8 进镜像它也能选到；但**同时放了 int4 和 int8 时 auto 会挑 int4**，
+    想用 int8 必须显式传。写死任一档都会让另一类机器跑不起来。
+
+    优先级：阶段 options.quant > 项目 settings.tela_quant > 环境变量 > 缺省 w4a8。
+    """
+    quant: dict[str, str] = {
+        "dit": "int8",
+        "text": os.environ.get("TELA_QUANT_TEXT") or "w4a8",
+        "vae-video-dec": "int8",
+    }
+    project_quant = ctx.state.settings.get("tela_quant") or {}
+    if isinstance(project_quant, dict):
+        quant.update({str(k): str(v) for k, v in project_quant.items() if v})
+    option_quant = ctx.options.get("quant") or {}
+    if isinstance(option_quant, dict):
+        quant.update({str(k): str(v) for k, v in option_quant.items() if v})
+    return quant
+
+
 def _stage_videos(ctx: StageContext) -> dict[str, Any]:
     """视频片段（首帧生视频）。
 
@@ -1016,7 +1045,7 @@ def _stage_videos(ctx: StageContext) -> dict[str, Any]:
             width=vw,
             height=vh,
             fps=fps,
-            extra={"audio": "generate", "size": size},
+            extra={"audio": "generate", "size": size, "quant": _tela_quant(ctx)},
         )
         from autodrama.core.serial_queue import TaskKind, gpu_queue
 

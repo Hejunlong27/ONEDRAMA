@@ -158,6 +158,25 @@ def _split_by_sentences(text: str, max_chars: int) -> list[str]:
     return out
 
 
+#: 额度/计费类错误的特征词。命中就不该继续跑后续卷 —— 后面每一卷都会以同样的
+#: 原因失败，还会各重试 3 次、各等一轮退避，白花十几分钟。
+_QUOTA_HINTS = (
+    "usage limit",
+    "quota",
+    "insufficient",
+    "balance",
+    "billing",
+    "402",
+    "429",
+)
+
+
+def is_fatal_llm_error(exc: BaseException) -> bool:
+    """判断这个异常是不是「再跑也没用」的额度/计费错误。"""
+    text = f"{type(exc).__name__}: {exc}".lower()
+    return any(hint in text for hint in _QUOTA_HINTS)
+
+
 def split_source(
     text: str,
     *,
@@ -220,6 +239,7 @@ def _merge_named(
     *,
     id_field: str,
     id_prefix: str,
+    key_map: dict[tuple[int, str], str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, str]]]:
     """按名字归并角色/地点，并给每卷的旧 id → 全局 id 建立映射。
 
@@ -241,7 +261,16 @@ def _merge_named(
 
     for item in items:
         chunk_index = int(item.pop("__chunk", 0))
-        key = _character_key(item)
+        name = _character_key(item)
+        # ★ 优先按**原始名**做键：各卷的 S2 会给人物改成不同的原创名
+        #   （实测 10 万字：源文 6 个角色 → 7 卷产出 42 个），
+        #   但每卷的 character_mapping 都记着「原名 → 新名」，
+        #   用原名对齐是确定性的，不靠字形相似度猜。
+        # 模型偶尔把 prompt 里的占位符当角色名回显（实测输出里有名为 PLACEHOLDER 的角色）。
+        # 它不是人，进了角色表就会白生成一条音色。
+        if not name or name.strip().upper() in {"PLACEHOLDER", "NAME", "角色名", "原名"}:
+            continue
+        key = (key_map or {}).get((chunk_index, name)) or name
         old_id = str(item.get(id_field) or "")
         target = by_key.get(key)
 
@@ -278,6 +307,14 @@ def _merge_named(
                 elif value and not target.get(name):
                     target[name] = value
 
+            # 各卷给同一个人起了不同名：后出现的名字记进 aliases，不丢信息
+            incoming = str(item.get("name") or "").strip()
+            canonical = str(target.get("name") or "").strip()
+            if incoming and canonical and incoming != canonical:
+                aliases = target.setdefault("aliases", [])
+                if incoming not in aliases:
+                    aliases.append(incoming)
+
         if old_id:
             mapping.setdefault(chunk_index, {})[old_id] = str(target[id_field])
 
@@ -308,10 +345,31 @@ def merge_chunks(
             locations_raw.append({**loc, "__chunk": index})
         prepared.append((index, chunk))
 
+    # 各卷 S2 的 character_mapping 是 [{"from": 原名, "to": 新名}]。
+    # 反推成 (chunk, 新名) → 原名，用它做跨卷对齐 —— 这是「同一个人被改了三个名字」
+    # 唯一不靠猜的解法。
+    char_key_map: dict[tuple[int, str], str] = {}
+    for index, chunk in prepared:
+        for pair in chunk.get("character_mapping") or []:
+            src = str(pair.get("from") or "").strip()
+            dst = str(pair.get("to") or "").strip()
+            if src and dst:
+                char_key_map[(index, dst)] = src
+
     characters, char_map = _merge_named(
-        characters_raw, id_field="character_id", id_prefix="char"
+        characters_raw, id_field="character_id", id_prefix="char", key_map=char_key_map
     )
-    locations, loc_map = _merge_named(locations_raw, id_field="location_id", id_prefix="loc")
+    loc_key_map: dict[tuple[int, str], str] = {}
+    for index, chunk in prepared:
+        for pair in chunk.get("location_mapping") or []:
+            src = str(pair.get("from") or "").strip()
+            dst = str(pair.get("to") or "").strip()
+            if src and dst:
+                loc_key_map[(index, dst)] = src
+
+    locations, loc_map = _merge_named(
+        locations_raw, id_field="location_id", id_prefix="loc", key_map=loc_key_map
+    )
 
     chapters: list[dict[str, Any]] = []
     shots: list[dict[str, Any]] = []
@@ -486,7 +544,9 @@ def run_chunked(
     context = ""
 
     for chunk in chunks:
-        if deadline_seconds is not None and time.time() - started > deadline_seconds:
+        if deadline_seconds is not None and (
+            deadline_seconds < 0 or time.time() - started > deadline_seconds
+        ):
             issues.append(
                 f"到达墙钟上限（{deadline_seconds:.0f}s），第 {chunk.index} 卷起停止。"
                 f"已完成 {len(packages)}/{len(chunks)} 卷。"
@@ -516,6 +576,16 @@ def run_chunked(
                 if attempt == 2:
                     issues.append(f"第 {chunk.index} 卷失败（重试后仍失败）: {type(exc).__name__}: {exc}")
                     failed.append(chunk.index)
+                elif is_fatal_llm_error(exc):
+                    # 额度用尽：重试没有意义，而且后续每卷都会以同样原因失败。
+                    # 直接停止并把已有卷交出去 —— 已经跑完的 6 卷是有效产出。
+                    issues.append(
+                        f"第 {chunk.index} 卷遇到额度/计费错误，已停止后续 {len(chunks) - chunk.index} 卷："
+                        f"{type(exc).__name__}: {str(exc)[:200]}"
+                    )
+                    failed.append(chunk.index)
+                    deadline_seconds = -1  # 让下一轮循环立刻 break
+                    break
 
         if pkg is None:
             continue
@@ -531,6 +601,9 @@ def run_chunked(
             },
             "originality": pkg.originality,
             "llm_usage": pkg.llm_usage,
+            # ★ 必须带上：合并阶段靠它把「同一人的不同改写名」对齐
+            "character_mapping": list(getattr(pkg, "character_mapping", []) or []),
+            "location_mapping": list(getattr(pkg, "location_mapping", []) or []),
         }
         packages.append((chunk.index, payload))
 

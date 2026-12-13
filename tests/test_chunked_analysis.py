@@ -582,3 +582,138 @@ def test_analyze_stage_stays_single_pass_for_short_source(
     summary = _stage_analyze(ctx)
     assert summary["chunked"] is False
     assert calls == [6000] or len(calls) == 1
+
+
+def test_cross_chunk_character_unified_by_original_name() -> None:
+    """各卷 S2 会给同一人改成不同的原创名 —— 必须按 character_mapping 的
+    「原名 → 新名」对齐，否则 6 个角色会膨胀成 42 个（10 万字实测结果）。
+
+    对齐依据是**原名**（各卷 S1 从同一份原文抽出来，因而是稳定的），
+    不是字形相似度 —— 猜名字相似是不可靠的，会把两个真人并成一个。
+    """
+    p1 = _as_payload(_pkg(chunk_chars=["a"], characters=[("c1", "何嘉棠")], locations=[("l1", "医院")]))
+    p1["character_mapping"] = [{"from": "许凯文", "to": "何嘉棠", "changes": "改了姓"}]
+    p2 = _as_payload(_pkg(chunk_chars=["b"], characters=[("c1", "苏晚棠")], locations=[("l1", "医院")]))
+    p2["character_mapping"] = [{"from": "许凯文", "to": "苏晚棠", "changes": "改了姓名"}]
+
+    merged = merge_chunks([(1, p1), (2, p2)])
+    chars = merged["bible"]["characters"]
+
+    assert len(chars) == 1, f"同一个人不该变成 {len(chars)} 个"
+    assert chars[0]["name"] == "何嘉棠", "以首次出现的名字为准"
+    assert "苏晚棠" in chars[0]["aliases"], "后一卷的名字应记进别名"
+
+    # 所有镜头都必须指向同一个角色 id
+    refs = {cid for shot in merged["shots"] for cid in shot["character_ids"]}
+    assert refs == {chars[0]["character_id"]}
+
+
+def test_unmapped_characters_stay_separate() -> None:
+    """没有 mapping 时不能乱并 —— 宁可多一个角色，也不能把两个人并成一个。"""
+    p1 = _as_payload(_pkg(chunk_chars=["a"], characters=[("c1", "许凯文")], locations=[("l1", "医院")]))
+    p2 = _as_payload(_pkg(chunk_chars=["b"], characters=[("c1", "林默")], locations=[("l1", "医院")]))
+    merged = merge_chunks([(1, p1), (2, p2)])
+    assert len(merged["bible"]["characters"]) == 2
+
+
+def test_mapping_does_not_merge_across_different_originals() -> None:
+    """两个不同原名映射到同名新名时，仍应保持为两个人。"""
+    p1 = _as_payload(_pkg(chunk_chars=["a"], characters=[("c1", "何嘉棠")], locations=[("l1", "医院")]))
+    p1["character_mapping"] = [{"from": "许凯文", "to": "何嘉棠"}]
+    p2 = _as_payload(_pkg(chunk_chars=["b"], characters=[("c1", "何嘉棠")], locations=[("l1", "医院")]))
+    p2["character_mapping"] = [{"from": "陈九", "to": "何嘉棠"}]
+    merged = merge_chunks([(1, p1), (2, p2)])
+    assert len(merged["bible"]["characters"]) == 2, "同名但原名不同，是两个角色"
+
+
+def test_cross_chunk_location_unified_by_original_name() -> None:
+    """地点同样会各卷改名：医院 → 潮汐急救站 / 北堤海事急救站（实测 28 个）。"""
+    p1 = _as_payload(_pkg(chunk_chars=["a"], characters=[("c1", "何嘉棠")], locations=[("l1", "潮汐急救站")]))
+    p1["location_mapping"] = [{"from": "第七人民医院", "to": "潮汐急救站"}]
+    p2 = _as_payload(_pkg(chunk_chars=["b"], characters=[("c1", "何嘉棠")], locations=[("l1", "北堤海事急救站")]))
+    p2["location_mapping"] = [{"from": "第七人民医院", "to": "北堤海事急救站"}]
+
+    merged = merge_chunks([(1, p1), (2, p2)])
+    locs = merged["bible"]["locations"]
+    assert len(locs) == 1, f"同一地点不该变成 {len(locs)} 个"
+    assert locs[0]["name"] == "潮汐急救站"
+    assert "北堤海事急救站" in locs[0]["aliases"]
+
+    refs = {loc for shot in merged["shots"] for loc in [shot["location_id"]] if loc}
+    assert refs == {locs[0]["location_id"]}
+
+
+class _QuotaPipeline(FakePipeline):
+    """第 2 卷开始报额度错误，验证不会再往后跑。"""
+
+    def run(self, text, *, n_chapters=3, context=""):
+        self._seq = getattr(self, "_seq", 0) + 1
+        self.calls.append({"text": text, "n_chapters": n_chapters, "context": context})
+        if self._seq >= 2:
+            raise RuntimeError("HTTP 429: GoUsageLimitError usage limit reached (weekly)")
+        return _pkg(
+            chunk_chars=[text[:8]],
+            characters=[("c1", "谢行舟")],
+            locations=[("l1", "医院")],
+        )
+
+
+def test_quota_error_stops_the_run_immediately() -> None:
+    """额度用尽时不该逐卷重试到天亮：后面每卷都会同样失败。"""
+    source = _novel(24000)
+    pipeline = _QuotaPipeline()
+    result = run_chunked(pipeline, source, max_chars=3000, total_chapters=6)
+
+    # 第 1 卷成功、第 2 卷撞额度 → 立即停，不再碰第 3 卷
+    assert result.ok_chunks == 1
+    assert len(pipeline.calls) <= 3, f"不该继续调用，实际调用 {len(pipeline.calls)} 次"
+    assert any("额度" in i for i in result.issues)
+    assert result.payload["shots"], "已完成的卷必须保住"
+
+
+def test_placeholder_character_is_dropped() -> None:
+    """模型把 schema 占位符当角色名回显时，别白生成一条音色。"""
+    p1 = _as_payload(_pkg(chunk_chars=["a"], characters=[("c1", "PLACEHOLDER")], locations=[("l1", "医院")]))
+    p2 = _as_payload(_pkg(chunk_chars=["b"], characters=[("c1", "谢行舟")], locations=[("l1", "医院")]))
+    merged = merge_chunks([(1, p1), (2, p2)])
+    names = [c["name"] for c in merged["bible"]["characters"]]
+    assert "PLACEHOLDER" not in names
+    assert names == ["谢行舟"]
+
+
+class _QuotaPipeline(FakePipeline):
+    """第 2 卷开始报额度错误，验证不会再往后跑。"""
+
+    def run(self, text, *, n_chapters=3, context=""):
+        self._seq = getattr(self, "_seq", 0) + 1
+        self.calls.append({"text": text, "n_chapters": n_chapters, "context": context})
+        if self._seq >= 2:
+            raise RuntimeError("HTTP 429: GoUsageLimitError usage limit reached (weekly)")
+        return _pkg(
+            chunk_chars=[text[:8]],
+            characters=[("c1", "谢行舟")],
+            locations=[("l1", "医院")],
+        )
+
+
+def test_quota_error_stops_the_run_immediately() -> None:
+    """额度用尽时不该逐卷重试到天亮：后面每卷都会同样失败。"""
+    source = _novel(24000)
+    pipeline = _QuotaPipeline()
+    result = run_chunked(pipeline, source, max_chars=3000, total_chapters=6)
+
+    # 第 1 卷成功、第 2 卷撞额度 → 立即停，不再碰第 3 卷
+    assert result.ok_chunks == 1
+    assert len(pipeline.calls) <= 3, f"不该继续调用，实际调用 {len(pipeline.calls)} 次"
+    assert any("额度" in i for i in result.issues)
+    assert result.payload["shots"], "已完成的卷必须保住"
+
+
+def test_placeholder_character_is_dropped() -> None:
+    """模型把 schema 占位符当角色名回显时，别白生成一条音色。"""
+    p1 = _as_payload(_pkg(chunk_chars=["a"], characters=[("c1", "PLACEHOLDER")], locations=[("l1", "医院")]))
+    p2 = _as_payload(_pkg(chunk_chars=["b"], characters=[("c1", "谢行舟")], locations=[("l1", "医院")]))
+    merged = merge_chunks([(1, p1), (2, p2)])
+    names = [c["name"] for c in merged["bible"]["characters"]]
+    assert "PLACEHOLDER" not in names
+    assert names == ["谢行舟"]

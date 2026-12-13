@@ -65,6 +65,9 @@ class StoryPackage:
     coverage: CoveragePlan | None = None
     originality: dict[str, Any] = field(default_factory=dict)
     character_mapping: list[dict] = field(default_factory=list)
+    #: ★ 地点映射。缺了它，分卷合并只能按「新地名」对齐 ——
+    #: 而各卷会各自把「医院」改叫「潮汐急救站」「北堤海事急救站」…（实测 28 个）
+    location_mapping: list[dict] = field(default_factory=list)
     beat_mapping: list[dict] = field(default_factory=list)
     issues: list[ValidationIssue] = field(default_factory=list)
     llm_usage: dict[str, Any] = field(default_factory=dict)
@@ -144,6 +147,9 @@ _ADAPT_SYS = """你是故事改编引擎。把上一步的结构分析结果转�
   "beats": [{{"summary": "新情节节点", "characters": ["新名字"], "location": "新地点名"}}],
   "character_mapping": [
     {{"from": "原名", "to": "新名", "changes": "改了哪些设定（至少两项）"}}
+  ],
+  "location_mapping": [
+    {{"from": "原地名", "to": "新地名", "changes": "改了什么"}}
   ],
   "beat_mapping": [
     {{"from": "原节点", "to": "新节点", "change_type": "reordered|merged|replaced|new"}}
@@ -376,6 +382,8 @@ class StoryPipeline:
         # ★ 对照表是人工核对改编是否真实发生的关键，缺了等于无法验收
         self._require(data, "character_mapping", "S2", min_len=1)
         self._require(data, "beat_mapping", "S2", min_len=1)
+        if not isinstance(data.get("location_mapping"), list):
+            data["location_mapping"] = []
 
         self._log(
             "S2",
@@ -677,6 +685,7 @@ class StoryPipeline:
             coverage=coverage,
             originality=originality,
             character_mapping=list(adapted.get("character_mapping") or []),
+            location_mapping=list(adapted.get("location_mapping") or []),
             beat_mapping=list(adapted.get("beat_mapping") or []),
             issues=issues,
             llm_usage=self.llm.usage_summary(),
