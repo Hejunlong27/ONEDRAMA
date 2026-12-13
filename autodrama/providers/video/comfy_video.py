@@ -348,7 +348,9 @@ class ComfyVideoProvider:
                 raw={"instance_id": instance.id, "prompt_id": prompt_id},
             )
 
-        return self.registry.run_with_failover(self.capability, _do)
+        # run_with_failover 返回 (instance, result)；直接返回会让调用方拿到 tuple
+        _, result = self.registry.run_with_failover(self.capability, _do)
+        return result
 
     # ------------------------------------------------------------------ 等待
 
