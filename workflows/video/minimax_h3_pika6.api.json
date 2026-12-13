@@ -1,0 +1,471 @@
+{
+  "121": {
+    "class_type": "VAEDecodeAudio",
+    "inputs": {
+      "samples": [
+        "125",
+        0
+      ],
+      "vae": [
+        "150",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "VAEDecodeAudio"
+    }
+  },
+  "122": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "125",
+        0
+      ],
+      "vae": [
+        "149",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "VAEDecode"
+    }
+  },
+  "154": {
+    "class_type": "MiniMaxH3MemoryEfficientSageAttentionPatch",
+    "inputs": {
+      "model": [
+        "157",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "MiniMaxH3MemoryEfficientSageAttentionPatch"
+    }
+  },
+  "129": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 812129865265726,
+      "control_after_generate": "randomize"
+    },
+    "_meta": {
+      "title": "RandomNoise"
+    }
+  },
+  "126": {
+    "class_type": "BasicGuider",
+    "inputs": {
+      "model": [
+        "151",
+        0
+      ],
+      "conditioning": [
+        "136",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "BasicGuider"
+    }
+  },
+  "150": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "_meta": {
+      "title": "VAELoader"
+    }
+  },
+  "148": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "CLIPLoader"
+    }
+  },
+  "136": {
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "inputs": {
+      "clip": [
+        "148",
+        0
+      ],
+      "vae": [
+        "149",
+        0
+      ],
+      "audio_vae": [
+        "150",
+        0
+      ],
+      "ref_images.ref_image_0": [
+        "282",
+        0
+      ],
+      "ref_images.ref_image_1": [
+        "285",
+        0
+      ],
+      "ref_images.ref_image_2": [
+        "284",
+        0
+      ],
+      "prompt": [
+        "138",
+        0
+      ],
+      "width": [
+        "115",
+        0
+      ],
+      "height": [
+        "115",
+        1
+      ],
+      "length": [
+        "131",
+        1
+      ],
+      "ref_image_size": "",
+      "ref_images.ref_image_3": [
+        "287",
+        0
+      ],
+      "ref_images.ref_image_4": [
+        "283",
+        0
+      ],
+      "ref_images.ref_image_5": [
+        "286",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "MiniMaxH3ReferenceToVideo"
+    }
+  },
+  "149": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    },
+    "_meta": {
+      "title": "VAELoader"
+    }
+  },
+  "155": {
+    "class_type": "SolAttnMiniMax",
+    "inputs": {
+      "model": [
+        "153",
+        0
+      ],
+      "tau": 1.3,
+      "start_percent": 0.2,
+      "end_percent": 0.9,
+      "min_tokens": 12288,
+      "sink_conditioning": "exact_kv_and_rows",
+      "morton": false,
+      "morton_curve": "2d_frame",
+      "centroid_tail": true,
+      "routed_cap_percent": 0,
+      "reuse_qkv_memory": false,
+      "verbose": false,
+      "dense_blocks": ""
+    },
+    "_meta": {
+      "title": "SolAttnMiniMax"
+    }
+  },
+  "125": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "129",
+        0
+      ],
+      "guider": [
+        "126",
+        0
+      ],
+      "sampler": [
+        "123",
+        0
+      ],
+      "sigmas": [
+        "124",
+        0
+      ],
+      "latent_image": [
+        "136",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "124": {
+    "class_type": "BasicScheduler",
+    "inputs": {
+      "model": [
+        "151",
+        0
+      ],
+      "scheduler": "simple",
+      "steps": [
+        "163",
+        0
+      ],
+      "denoise": 15
+    },
+    "_meta": {
+      "title": "BasicScheduler"
+    }
+  },
+  "153": {
+    "class_type": "ModelAttentionBackend",
+    "inputs": {
+      "model": [
+        "154",
+        0
+      ],
+      "attention": "comfy kitchen attention"
+    },
+    "_meta": {
+      "title": "ModelAttentionBackend"
+    }
+  },
+  "157": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "UNETLoader"
+    }
+  },
+  "286": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "__chenyu_studio_input/asset_a2f739f11df80f83bb1e24d964c3d6ba/CH-01b.jpg",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "LoadImage"
+    }
+  },
+  "131": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "values.a": [
+        "132",
+        0
+      ],
+      "expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17"
+    },
+    "_meta": {
+      "title": "ComfyMathExpression"
+    }
+  },
+  "283": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "__chenyu_studio_input/asset_d54bf25afac0090d87e91766983f8558/CH-01b.jpg",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "LoadImage"
+    }
+  },
+  "282": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "jimeng-2026-11-27-7188-切换宫殿正面的拍摄视角。.png",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "LoadImage"
+    }
+  },
+  "285": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "KOOKAIGC-MinimaxH3-_00001_zniph_1796045629.jpg",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "LoadImage"
+    }
+  },
+  "287": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "__chenyu_studio_input/asset_6fed3565af7528c5bd7157d3a86435b0/CH-01b.jpg",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "LoadImage"
+    }
+  },
+  "284": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "jimeng-2026-10-31-6206-Cinematic full-body portrait photograph ....png",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "LoadImage"
+    }
+  },
+  "138": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": "subject_definitions:\n<Picture 1>: The first reference image establishing the grand traditional Chinese palace terrace above a golden sea of clouds at sunset, featuring carved white marble balustrades, stone stairs, and sweeping eaves.\n<Subject 1>: A cold, sharp-featured silver-white-haired swordsman wearing an intricate silver-white brocade high-collar robe with lace trim, wielding a double-edged Jian sword with an ornate hilt, defined by the second reference image.\n<Subject 2>: A poised black-haired East Asian woman wearing flowing pale lavender-grey silk hanfu with silver embroidery, a dark burgundy sash, silver hairpins, and dangling earrings, defined by the third reference image.\n\nsummary:\n[reference generation] A cinematic wuxia duel on the sunset cloud-sea terrace of <Picture 1>. <Subject 1> launches a rapid sword thrust across the marble courtyard, while <Subject 2> evades with flowing silk sleeves and counters in a graceful yet lethal close-quarters clash along the cliffside balustrade.\n\nretention_analysis:\n<Picture 1> (guides [Shot 1], [Shot 2], [Shot 3]): partially_preserved - Retain the grand palace architecture, white marble terrace, carved balustrades, and golden sunset cloud sea backdrop.\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - Maintain the silver-white windblown hair, piercing gaze, silver-embroidered white robe, and ornate sword design.\n<Subject 2> (appears in [Shot 1], [Shot 3]): fully_preserved - Preserve her long black hair, silver hair ornament, earrings, flowing lavender-grey hanfu, and dark burgundy waist sash.\n\ndetailed_description:\nCinematic Eastern wuxia film style, golden hour backlighting, natural cloth physics, and dynamic camera choreography.\n\n[Shot 1] Wide establishing tracking shot on the white marble terrace of <Picture 1> overlooking the golden sea of clouds. <Subject 1> stands near the palace steps on the left, while <Subject 2> stands beside the carved marble balustrade on the right. <Subject 1> suddenly dashes forward in a blur of white silk, lunging low with a straight sword thrust aimed at <Subject 2>.\n\n[Shot 2] At 00:03.500, fast medium close-up tracking <Subject 1>'s intense eyes and silver hair whipping in the wind as the gleaming blade slashes diagonally across the frame, sending golden dust motes and drifting cloud mist swirling in its wake.\n\n[Shot 3] At 00:06.500, dynamic low-angle arc shot near the cliffside balustrade. <Subject 2> pivots backward, whipping her long lavender-grey silk sleeve to deflect <Subject 1>'s blade with a sharp snap of fabric. She spins gracefully onto the marble railing, kicking off mid-air as <Subject 1> swings upward; her billowing sleeve wraps around the sword hilt, locking both fighters in a dramatic silhouette against the blazing sunset and parting clouds.\n\noverall_soundscape:\nHigh-altitude wind sweeping across the palace terrace, crisp footsteps on marble stone, the sharp metallic ring of a drawn sword slicing the air, explosive snaps of heavy silk sleeves, and muffled echoes through the cloud sea.\n\nnon_diegetic_music:\nDramatic traditional Chinese wuxia score featuring tense guzheng plucks and deep taiko percussion accelerating into soaring erhu and orchestral strings at the mid-air clash."
+    },
+    "_meta": {
+      "title": "Input Text (Prompt)"
+    }
+  },
+  "289": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "__chenyu_studio_input/asset_acbb3cb948d2ad6b1823583c98cb12c5/CH-01b.jpg",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "LoadImage"
+    }
+  },
+  "290": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "__chenyu_studio_input/asset_d6203e59d0cf62117cf84a005d2e8ef8/CH-01b.jpg",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "LoadImage"
+    }
+  },
+  "291": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "__chenyu_studio_input/asset_378051ed7bbd0f5474e5c99e4e760bc8/CH-01b.jpg",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "LoadImage"
+    }
+  },
+  "132": {
+    "class_type": "PrimitiveFloat",
+    "inputs": {
+      "value": 12
+    },
+    "_meta": {
+      "title": "Float (Duration)"
+    }
+  },
+  "163": {
+    "class_type": "INTConstant",
+    "inputs": {
+      "value": 6
+    },
+    "_meta": {
+      "title": "INTConstant"
+    }
+  },
+  "123": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "_meta": {
+      "title": "KSamplerSelect"
+    }
+  },
+  "115": {
+    "class_type": "ResolutionSelector",
+    "inputs": {
+      "aspect_ratio": "16:9 (Widescreen)",
+      "megapixels": 0.8,
+      "multiple": 32
+    },
+    "_meta": {
+      "title": "Resolution Selector (Size)"
+    }
+  },
+  "151": {
+    "class_type": "LoraLoaderBypassModelOnly",
+    "inputs": {
+      "model": [
+        "155",
+        0
+      ],
+      "lora_name": "pika_h3_flex_ref2va_comfy_bf16.safetensors",
+      "strength_model": 1.0000000000000002
+    },
+    "_meta": {
+      "title": "lora only"
+    }
+  },
+  "156": {
+    "class_type": "VHS_VideoCombine",
+    "inputs": {
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": "LQ-",
+      "format": "video/h265-mp4",
+      "pix_fmt": "yuv420p10le",
+      "crf": 22,
+      "save_metadata": true,
+      "pingpong": false,
+      "save_output": true,
+      "videopreview": {
+        "hidden": false,
+        "params": {
+          "type": "output",
+          "label": "Normal",
+          "score": 0,
+          "bucket": "rh-comfyui01",
+          "format": "video/h265-mp4",
+          "cos_url": "https://rh-comfyui01.tos-cn-beijing.volces.com/caf3fe691d6d17b3f403d9179c594e58/output/LQ-_00001_p85-audio_nmppn_1792690218.mp4",
+          "filename": "LQ-_00001-audio.mp4",
+          "fullpath": "/root/ComfyUI/output/LQ-_00001-audio.mp4",
+          "metadata": {
+            "kind": "video",
+            "width": 1216,
+            "height": 672,
+            "duration": 12.25,
+            "fps": 24,
+            "frame_count": 294
+          },
+          "workflow": "LQ-_00001.png",
+          "objectKey": "caf3fe691d6d17b3f403d9179c594e58/output/LQ-_00001_p85-audio_nmppn_1792690218.mp4",
+          "subfolder": "",
+          "frame_rate": 24,
+          "storageProvider": "tos"
+        },
+        "paused": false
+      },
+      "images": [
+        "122",
+        0
+      ],
+      "audio": [
+        "121",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "VHS_VideoCombine"
+    }
+  }
+}

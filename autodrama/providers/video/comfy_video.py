@@ -43,7 +43,13 @@ VIDEO_WORKFLOW_DIR = resource_path("workflows", "video")
 IMAGE_WORKFLOW_DIR = resource_path("workflows", "images")
 
 #: 语义键 → mapping 里允许出现的字段。写错键名要报错，不能静默不生效。
-SEMANTIC_KEYS = ("prompt", "negative_prompt", "first_frame", "last_frame", "seed", "duration", "fps", "width", "height")
+#: megapixels / aspect / steps 是 H3 这类「按像素预算 + 采样步数」的工作流需要的：
+#: 分辨率不直接给宽高，而是给 megapixels 由 ResolutionSelector 换算
+#: （0.4mp → 864×480，0.98mp → 1344×768）
+SEMANTIC_KEYS = (
+    "prompt", "negative_prompt", "first_frame", "last_frame", "seed",
+    "duration", "fps", "width", "height", "megapixels", "aspect", "steps",
+)
 
 VIDEO_EXTENSIONS = (".mp4", ".webm", ".mov", ".mkv", ".gif")
 
@@ -281,12 +287,14 @@ class ComfyVideoProvider:
 
     def __init__(
         self,
-        registry: InstanceRegistry,
+        registry: InstanceRegistry | None = None,
         *,
         capability: str = "video",
         poll_seconds: float = 3.0,
     ) -> None:
-        self.registry = registry
+        # registry 可选：交互式调试时不想先建注册表。
+        # 与 ComfyMusicProvider 保持同一签名，避免「一个要传一个不用传」的坑。
+        self.registry = registry or InstanceRegistry()
         self.capability = capability
         self.poll_seconds = poll_seconds
         self._workflows: dict[str, VideoWorkflow] = {}

@@ -155,6 +155,31 @@ def build_prompt(ui: dict[str, Any], object_info: dict[str, Any]) -> tuple[dict[
         if node_type not in object_info:
             problems.append(f"节点 {node_id} 类型 {node_type} 不在 object_info 里（自定义节点未装？）")
 
+    # Reroute 折叠：Reroute 本身不产生节点，它只是把上游连线转接给下游。
+    # 不折叠的后果是下游引用指向一个已被删掉的 id，ComfyUI 提交时报
+    # `node 173 not in prompt`——而且要翻半天才发现是 Reroute。
+    reroute_src: dict[str, tuple[str, int]] = {}
+    for node_id, node in nodes.items():
+        if node.get("type") != "Reroute":
+            continue
+        for item in node.get("inputs") or []:
+            link_id = item.get("link")
+            if link_id in links:
+                src = links[link_id]
+                reroute_src[str(node_id)] = (str(src["from"]), src["from_slot"])
+
+    def _resolve(nid: str, slot: int) -> list:
+        seen: set[str] = set()
+        while nid in reroute_src and nid not in seen:
+            seen.add(nid)
+            nid, slot = reroute_src[nid]
+        return [nid, slot]
+
+    for node in prompt.values():
+        for name, value in list((node.get("inputs") or {}).items()):
+            if isinstance(value, list) and len(value) == 2 and str(value[0]) in reroute_src:
+                node["inputs"][name] = _resolve(str(value[0]), int(value[1]))
+
     # PrimitiveNode 内联：把引用它的地方替换成常量
     primitives = {
         nid: node["inputs"] for nid, node in prompt.items()

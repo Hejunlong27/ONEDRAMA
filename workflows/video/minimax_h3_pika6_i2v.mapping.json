@@ -1,0 +1,16 @@
+{
+  "prompt": { "node_id": "138", "field": "value" },
+  "first_frame": { "node_id": "282", "field": "image" },
+  "seed": { "node_id": "129", "field": "noise_seed" },
+  "megapixels": { "node_id": "115", "field": "megapixels" },
+  "aspect": { "node_id": "115", "field": "aspect_ratio" },
+  "steps": { "node_id": "163", "field": "value" },
+  "output_nodes": ["156"],
+  "required_models": [
+    "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+    "minimax_h3_video_vae_fp16.safetensors",
+    "minimax_h3_audio_vae_fp32.safetensors",
+    "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "pika_h3_flex_ref2va_comfy_bf16.safetensors"
+  ]
+}
