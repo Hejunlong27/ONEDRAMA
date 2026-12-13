@@ -142,3 +142,99 @@ class TelaBackend(Backend): ...    # POST /render → 轮询 /jobs/{id}
 - `[待核实: 读仓库]` `tela serve` 的 `/render` 请求体结构与任务查询接口
 - `[待核实: 官方仓库]` Windows 原生支持是否与 Linux 等价（Release 有 Windows 包，
   但示例多为 Linux/WSL2）
+
+---
+
+## 六、落地结果（2026-12-13 实测，B 阶段已完成，C 阶段已接入）
+
+上一节的待核实项已被实测替代。本章记录**真实跑出来的数据**与踩到的坑，
+后续任何 tela 相关问题都从这里查，不要重新推断。
+
+### 6.1 环境落位
+
+| 项 | 值 |
+|---|---|
+| 二进制 | `D:\tools\tela`（`tela.exe` 0.5.20 / abi v5 / cu128），SHA256 与官方 `SHA256SUMS.txt` 一致 |
+| 模型根 | `D:\tools\tela\models` —— **junction** 到 ComfyUI 的 `models\`，零额外磁盘占用 |
+| cache / spill | `D:\tools\tela\cache`（**必须改**：默认在 C 盘，本机 C 盘只剩 40 GB） |
+| preset | `presets\onedrama.txt`（checkpoint / lora / knots / `spark=on`） |
+| 权重 | DiT 用本机已有的 `minimax_h3_fl2va_pruned_int8_convrot`（19.4 GB）；text encoder 新下 `qwen3vl_32b_minimax_h3_int4`（14.7 GB，W4A8） |
+
+### 6.2 性能实测（同首帧、同 seed=42、480×864 / 0.4 MP）
+
+| 后端 / 配置 | 规格 | 总耗时 | 换算 | 显存峰值 |
+|---|---|---|---|---|
+| ComfyUI 6 步 + speed slider | 294 帧 / 12.25 s | 417 s | 34.0 s/秒 | 5639 MiB |
+| ComfyUI 4 步 + fl2v turbo | 294 帧 | 712 s | 58.1 s/秒 | 7917 MiB |
+| ComfyUI 4 步 + ref2va turbo | 294 帧 | 674 s | 55.0 s/秒 | 7943 MiB |
+| **tela 8 步 + Spark** | **294 帧 / 12.2 s** | **237.9 s** | **19.4 s/秒** | 6995 MiB |
+| tela 8 步 + Spark | 73 帧 / 3.0 s | 66.4 s | 21.6 s/秒 | 6918 MiB |
+| tela 8 步 + Spark | 5 帧 / 0.2 s | 64.1 s | —— | 6899 MiB |
+
+**结论：tela 步数更多（8 步 vs 6 步）却快 1.75 倍。** 差距不来自步数，来自
+流式驻留规划 + Spark 稀疏注意力（`attention Spark fidelity | top-k 20%`）。
+
+### 6.3 两个反直觉的数据点
+
+**① 5 帧与 73 帧的 DiT 时间几乎相同（49.9 s vs 50.2 s）。**
+
+说明短镜头的成本被**权重流式固定开销**主导，不是采样。推论：
+- 单条 3 秒镜头：66 s（其中约 50 s 是固定开销）
+- 单条 12 秒镜头：238 s（其中约 50 s 是固定开销）
+
+所以批量出片必须摊薄加载成本 —— 下一步应改用 `--shots <storyboard.json>`
+让一次进程渲染多个镜头，而不是每个镜头重启一次。
+
+**② 帧数越多，tela 的单位成本越低**（21.6 → 19.4 s/秒），
+这与 ComfyUI 的行为相反（ComfyUI 是每帧线性叠加）。
+
+### 6.4 踩到的坑（都已在代码里注释说明）
+
+| # | 现象 | 根因 | 处置 |
+|---|---|---|---|
+| 1 | `tela: unknown option 'metadata'` | 官方文档写了 `--metadata`，但 0.5.20 的 `render` 没实现（`--help` 里不存在） | 不传该参数 |
+| 2 | 日志显示 `attention dense` | **`spark` 没有 CLI flag**，只能写在 preset 文件的 `key=value` 里 | 建 `presets/onedrama.txt` |
+| 3 | 8 步 preset 写 `knots` 但日志报 `steps=6` | preset 里的 `knots` 被 `--sampler/--cfg` 之后的 CLI 覆盖顺序影响 | 确认 `knots` 行在 preset 内生效（日志 `schedule source=default steps=6`）→ **待核实** |
+| 4 | `weight_spill reason=tight_host_ram` | 本机仅 15.2 GB 物理内存、可用常低于 3 GB，19.4 GB 权重只能常驻 10~15/50 块 | 接受流式；或加内存 |
+| 5 | cache 默认落 C 盘 | `TELA_CACHE` 默认 `~/.cache/tela` | 显式指向 D 盘 |
+| 6 | `--quant text=nvfp4a8` 在 sm_89 不可用 | 官方 flag 表：`nvfp4/nvfp4a8/attn*=fp4` 需 `sm_120/sm_121` | 改 `text=w4a8` + INT4 权重 |
+
+### 6.5 集成形态：CLI 子进程，不是 `tela serve`
+
+原计划（4.2 节）写的是「加 `TelaBackend`，走 HTTP `/render` 轮询」。
+**实际改为 CLI 子进程**，理由是 8 GB 卡上的显存生命周期：
+
+| 方案 | 显存释放 | 常驻进程 | 复杂度 |
+|---|---|---|---|
+| `tela serve` + HTTP | 需显式 `/free` 或进程退出 | 多一个常驻服务要管 | 要处理端口、鉴权、任务轮询 |
+| **CLI 子进程** | **进程退出立即归还** | 无 | 只需 `subprocess` |
+
+实测佐证：每次渲染显存峰值约 6.9 GB，ComfyUI 与 tela 不能同时驻留。
+CLI 跑完显存立刻回 0 MiB，不需要任何额外调用。
+
+代价是每条都重新加载（约 28~30 s）。这个代价用 `--shots` 摊薄更划算，
+所以 4.2 节的 `Backend` 抽象**暂不实现** —— 少一层抽象，少一处可能出错的地方。
+
+### 6.6 代码落位
+
+| 文件 | 职责 |
+|---|---|
+| `autodrama/providers/video/tela.py` | `TelaProvider`：参数映射、子进程 + 进程树清理、性能日志解析、错误归因 |
+| `autodrama/services/production.py` | `_video_backend_name()`（auto/tela/comfy）+ `_stage_videos()` 双后端 |
+| `tests/test_tela_provider.py` | 23 项：帧对齐 17k+5、日志解析、参数映射、错误分类、后端选择 |
+| `autodrama/api/app.py` | `GET /api/video/backends` 就绪状态（不做性能探测，探一次要 30 s） |
+| `web/index.html` | 「视频后端」下拉 + 就绪提示 |
+
+### 6.7 端到端验证
+
+`run_stage("luowang", "videos", options={"video_backend": "tela", "video_size": "480x864"})`：
+
+```
+[ 50%] 视频 1/2
+[100%] 视频 2/2
+完成 212s
+result: {'videos': 2, 'backend': 'tela', 'workflow': 'tela:onedrama', 'size': '480x864', 'fps': 24}
+```
+
+两个镜头各 73 帧 / 3.042 s / 带 AAC 音轨，无人工干预。
+

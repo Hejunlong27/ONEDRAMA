@@ -108,6 +108,15 @@
       <textarea id="sourceText" placeholder="把小说原文粘贴到这里（至少 200 字），然后运行「导入原文」"></textarea>
       <div class="hint">原文也可直接放到 <code>work/projects/&lt;slug&gt;/source/text.md</code></div>
     </div>
+    <div id="videoBackendBox" style="display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap">
+      <label for="videoBackend" class="muted" style="font-size:12.5px">视频后端</label>
+      <select id="videoBackend" style="width:auto; padding:4px 8px; font-size:12.5px">
+        <option value="auto">auto（就绪则用 tela）</option>
+        <option value="tela">tela（原生，快 1.75x）</option>
+        <option value="comfy">ComfyUI（多实例池）</option>
+      </select>
+      <span class="muted" id="backendHint" style="font-size:12px"></span>
+    </div>
     <div id="stages"></div>
   </section>
 
@@ -250,6 +259,11 @@ async function runStage(stage) {
   if (stage === 'ingest') {
     const text = $('sourceText').value.trim();
     if (text) body.options.text = text;
+  }
+  if (stage === 'videos') {
+    // 视频后端由用户显式选择。auto 的判定在后端做（就绪检查），
+    // 前端不重复实现一遍，否则两处规则会漂移。
+    body.options.video_backend = $('videoBackend').value || 'auto';
   }
   try {
     const { job_id } = await api(`/api/projects/${current}/run/${stage}`, {
@@ -434,10 +448,30 @@ async function tlInvalidate(scope) {
   }
 }
 
+// ---------------------------------------------------------------- 视频后端
+async function loadBackends() {
+  const hint = $('backendHint');
+  try {
+    const b = await api('/api/video/backends');
+    const tela = b.tela || {};
+    if (tela.ready) {
+      hint.textContent = `tela 就绪 · preset=${tela.preset} · vram=${tela.vram_budget}`;
+      hint.style.color = 'var(--ok)';
+    } else {
+      hint.textContent = 'tela 未就绪，auto 会退回 ComfyUI：' + (tela.reason || '').split('\n')[0];
+      hint.style.color = 'var(--warn)';
+    }
+  } catch (e) {
+    hint.textContent = '后端状态未知：' + e.message;
+    hint.style.color = 'var(--muted)';
+  }
+}
+
 // ---------------------------------------------------------------- 启动
 async function refreshAll() {
   try {
     await loadHealth();
+    await loadBackends();
     await loadProjects();
     await loadInstances();
     await loadVoices();

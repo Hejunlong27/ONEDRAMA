@@ -377,24 +377,42 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"deleted": voice_id}
 
-    # ------------------------------------------------------------ GPU 串行队列
+    # ------------------------------------------------------------ 视频后端
 
-    @app.get("/api/gpu/queue")
-    def gpu_queue_stats() -> dict[str, Any]:
-        """单卡串行队列的实时状态。
+    @app.get("/api/video/backends")
+    def video_backends() -> dict[str, Any]:
+        """两条视频后端的就绪状态，供前端显示「能不能用 tela」。
 
-        这个端点的存在意义是排障：当用户觉得「卡住了」，先看是在排队、
-        在跑、还是上一个任务的显存还没让出来。
+        刻意**不做**性能探测：探一次要加载 19.4 GB 权重（约 30 秒），
+        代价比让用户多点一次「运行」高得多。这里只做静态就绪检查。
         """
-        from autodrama.core.serial_queue import gpu_queue
+        from autodrama.providers.video.tela import (
+            TELA_DEFAULTS,
+            TelaNotReady,
+            TelaProvider,
+        )
 
-        return gpu_queue().stats()
+        tela: dict[str, Any] = {"ready": False, "reason": ""}
+        try:
+            provider = TelaProvider()
+            provider.assert_ready()
+            tela = {
+                "ready": True,
+                "reason": "",
+                "home": str(TELA_DEFAULTS["home"]),
+                "preset": provider.preset,
+                "vram_budget": provider.vram_budget,
+            }
+        except TelaNotReady as exc:
+            tela["reason"] = str(exc)
+        except Exception as exc:  # noqa: BLE001 - 状态查询不该 500
+            tela["reason"] = f"{type(exc).__name__}: {exc}"
 
-    @app.post("/api/gpu/queue/cancel/{task_id}")
-    def gpu_queue_cancel(task_id: str) -> dict[str, Any]:
-        from autodrama.core.serial_queue import gpu_queue
-
-        return {"cancelled": gpu_queue().cancel(task_id)}
+        return {
+            "tela": tela,
+            "comfy": {"ready": True, "reason": ""},
+            "default": "auto",
+        }
 
     # ------------------------------------------------------------ GPU 串行队列
 

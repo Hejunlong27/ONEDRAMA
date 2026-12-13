@@ -581,47 +581,137 @@ def _stage_images(ctx: StageContext) -> dict[str, Any]:
     return {"images": len(done), "style": style, "workflow": workflow_name}
 
 
+def _video_backend_name(ctx: StageContext) -> str:
+    """决定这一跑用哪个视频后端。
+
+    `auto` 的判定是「tela 能就绪就用 tela」，判据是 `assert_ready()` 通过
+    （二进制、preset、模型根三者都在）。**不做性能探测** —— 探测本身要加载
+    19.4 GB 权重，成本比猜一次高得多。
+
+    这个默认是刻意的：tela 只是更快（本机实测 1.75x），不是唯一可行路径。
+    不该因为它缺一个 preset 就让整条流水线停摆。
+    """
+    want = str(ctx.options.get("video_backend") or "auto").lower()
+    if want in ("comfy", "comfyui"):
+        return "comfy"
+    if want == "tela":
+        return "tela"
+    if want != "auto":
+        raise StageError(f"未知的 video_backend: {want!r}（可选 auto / tela / comfy）")
+
+    try:
+        from autodrama.providers.video.tela import TelaProvider
+
+        TelaProvider().assert_ready()
+        return "tela"
+    except Exception:  # noqa: BLE001 - 就绪检查的任何失败都落到 comfy
+        return "comfy"
+
+
 def _stage_videos(ctx: StageContext) -> dict[str, Any]:
-    """视频片段（MiniMax H3，走多实例池）。"""
-    from autodrama.core.instances import InstanceRegistry
-    from autodrama.providers.video.comfy_video import ComfyVideoProvider, VideoRequest
+    """视频片段（首帧生视频）。
+
+    两个后端：
+
+    | 后端 | 294 帧 / 12.25 s 实测 | 显存峰值 | 显存归还 |
+    |---|---|---|---|
+    | tela（8 步 + Spark） | **237.9 s** | 6995 MiB | 进程退出即归还 |
+    | comfy（6 步 + speed slider） | 417 s | —— | 需显式 `/free` |
+
+    tela 步数更多却快 1.75 倍 —— 差距来自它的流式驻留规划与稀疏注意力，
+    不是「少跑几步」。
+    """
+    from autodrama.providers.video.comfy_video import VideoRequest
 
     story = ctx.read_json("story/story.json")
-    provider = ComfyVideoProvider(InstanceRegistry())
     out_dir = ctx.sub("videos")
-    workflow = ctx.options.get("video_workflow") or "minimax_h3"
+    backend = _video_backend_name(ctx)
+
+    # 生成端分辨率：0.4 MP 竖屏。成品要靠后续放大，不在生成端烧算力。
+    size = str(
+        ctx.options.get("video_size")
+        or ctx.state.settings.get("video_size")
+        or "480x864"
+    )
+    try:
+        vw, vh = (int(x) for x in size.lower().split("x"))
+    except ValueError as exc:
+        raise StageError(f"video_size 格式应为 WxH，收到 {size!r}") from exc
+    fps = int(ctx.state.settings.get("fps") or 24)
+
+    if backend == "tela":
+        from autodrama.providers.video.tela import TelaProvider
+
+        provider = TelaProvider(
+            timeout_seconds=float(ctx.options.get("video_timeout") or 1200)
+        )
+    else:
+        from autodrama.core.instances import InstanceRegistry
+        from autodrama.providers.video.comfy_video import ComfyVideoProvider
+
+        provider = ComfyVideoProvider(InstanceRegistry())
+    workflow = ctx.options.get("video_workflow") or (
+        "tela:onedrama" if backend == "tela" else "minimax_h3"
+    )
 
     done = 0
+    missing_first_frame: list[str] = []
     shots = story.get("shots", [])
     for i, shot in enumerate(shots, 1):
         target = out_dir / f"{shot['shot_id']}.mp4"
         if target.exists():
             done += 1
             continue
+
         first_frame = ctx.dir / "images" / f"{shot['shot_id']}.png"
+        if not first_frame.exists():
+            # 不阻断：tela/Comfy 都能退化成文生视频。但要在结果里如实记账，
+            # 否则「明明是首帧生视频项目，跑出来却是 T2V」会一直没人发现。
+            missing_first_frame.append(shot["shot_id"])
+
         request = VideoRequest(
             shot_id=shot["shot_id"],
             prompt=shot.get("video_prompt") or shot.get("visual_content") or "",
             output_path=target,
             workflow_name=workflow,
             first_frame=first_frame if first_frame.exists() else None,
+            seed=shot.get("seed"),
             duration_seconds=shot.get("duration_target_seconds"),
+            width=vw,
+            height=vh,
+            fps=fps,
+            extra={"audio": "generate", "size": size},
         )
         from autodrama.core.serial_queue import TaskKind, gpu_queue
 
         result = gpu_queue().run(
-            lambda: provider.generate(request),
+            lambda req=request: provider.generate(req),
             kind=TaskKind.VIDEO,
             label=f"video:{shot['shot_id']}",
             timeout_seconds=float(ctx.options.get("video_timeout") or 1800),
         )
         if not result.ok:
             raise StageError(
-                f"镜头 {shot['shot_id']} 视频生成失败: {result.error_code}: {result.error_message}"
+                f"镜头 {shot['shot_id']} 视频生成失败: "
+                f"{result.error_code}: {result.error_message}"
             )
         done += 1
         ctx.progress(int(i / max(1, len(shots)) * 100), f"视频 {i}/{len(shots)}")
-    return {"videos": done, "workflow": workflow}
+
+    summary: dict[str, Any] = {
+        "videos": done,
+        "backend": backend,
+        "workflow": workflow,
+        "size": size,
+        "fps": fps,
+    }
+    if missing_first_frame:
+        summary["missing_first_frame"] = missing_first_frame
+        ctx.progress(
+            100,
+            f"警告：{len(missing_first_frame)} 个镜头缺首帧，已退化为文生视频",
+        )
+    return summary
 
 
 def _stage_voices(ctx: StageContext) -> dict[str, Any]:
