@@ -16,6 +16,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -131,6 +132,7 @@ class LLMClient:
         *,
         timeout_seconds: int = 180,
         max_retries: int = 3,
+        extra_headers: dict[str, str] | None = None,
         backoff_seconds: tuple[int, ...] = (2, 5, 12),
     ) -> None:
         if not base_url or not api_key:
@@ -140,6 +142,7 @@ class LLMClient:
         self.model = model
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries
+        self.extra_headers = dict(extra_headers or {})
         self.backoff_seconds = backoff_seconds
         self.calls: list[LLMResponse] = []
 
@@ -174,6 +177,12 @@ class LLMClient:
                 headers={
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {self._api_key}",
+                    # ★ 必须带 UA：裸 urllib 的 User-Agent 会被 Cloudflare 判成
+                    # 机器人直接 403（error code 1010），连 Key 都不会被验证。
+                    "User-Agent": "onedrama/1.0 (+https://github.com/Hejunlong27/ONEDRAMA)",
+                    # 部分网关要求会话头以便路由与命中 prompt 缓存
+                    "x-opencode-session": uuid.uuid4().hex,
+                    **self.extra_headers,
                 },
                 method="POST",
             )
