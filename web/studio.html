@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ONEDRAMA · 制作台</title>
+<style>
+/* ============================================================
+   ONEDRAMA 制作台 — 设计系统
+
+   调性：影视后期软件（DaVinci / Premiere）的暗色工作面，而不是营销页。
+   长时间盯着做片子，深底 + 低饱和是关键；强调色只给「此刻该看的东西」。
+
+   主色选琥珀金的原因：这个项目的核心道具是那张烫金 1314 的黑卡，
+   金是它的视觉锚点；同时避开 AI 工具千篇一律的青紫渐变。
+   青绿只用于「已完成/进行中」这类状态，不做装饰。
+
+   字号与间距：4pt 网格（Apple HIG），根字号 15px（中文在 14px 偏小）。
+   ============================================================ */
+
+:root {
+  /* 底层 */
+  --bg: #0a0c11;
+  --surface: #11141b;
+  --surface-2: #161a22;
+  --surface-3: #1d222c;
+  --line: #242a36;
+  --line-strong: #333a48;
+
+  /* 文字 */
+  --text: #e8ebf2;
+  --text-2: #9aa4b5;
+  --text-3: #5d6779;
+
+  /* 品牌 */
+  --gold: #e8b44a;
+  --gold-dim: #8a6a24;
+  --gold-ghost: rgba(232, 180, 74, 0.12);
+  --cyan: #3ecfcf;
+  --red: #f0564a;
+  --green: #4ec97a;
+
+  /* 间距（4pt） */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px;
+  --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px;
+
+  /* 圆角 */
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-xl: 20px;
+
+  /* 动效 */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-num: "Consolas", "SF Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+button { cursor: pointer; border: none; background: none; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 99px; border: 2px solid var(--bg); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ------------------------------------------------ 布局骨架 */
+.shell {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* 左侧：项目 + 阶段导航 */
+.side {
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.brand {
+  padding: var(--s5) var(--s5) var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.brand-mark {
+  display: flex; align-items: center; gap: var(--s2);
+  font-size: 15px; font-weight: 700; letter-spacing: 0.04em;
+}
+.brand-dot {
+  width: 8px; height: 8px; border-radius: 2px;
+  background: var(--gold); transform: rotate(45deg);
+  box-shadow: 0 0 12px rgba(232,180,74,.6);
+}
+.brand-sub {
+  font-size: 11.5px; color: var(--text-3);
+  margin-top: var(--s1); letter-spacing: 0.06em;
+}
+
+.project-pick { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
+.project-pick select {
+  width: 100%; height: 34px;
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r-sm); padding: 0 var(--s2);
+  font-size: 13px; outline: none;
+  transition: border-color 150ms var(--ease);
+}
+.project-pick select:focus { border-color: var(--gold-dim); }
+
+.nav { flex: 1; overflow-y: auto; padding: var(--s3) var(--s2); }
+
+.nav-item {
+  display: flex; align-items: center; gap: var(--s3);
+  width: 100%; padding: var(--s3) var(--s3);
+  border-radius: var(--r-md); text-align: left;
+  color: var(--text-2); transition: all 150ms var(--ease);
+  position: relative;
+}
+.nav-item:hover { background: var(--surface-2); color: var(--text); }
+.nav-item.active {
+  background: var(--gold-ghost); color: var(--gold);
+}
+.nav-item.active::before {
+  content: ""; position: absolute; left: 0; top: 50%;
+  width: 2px; height: 16px; margin-top: -8px;
+  background: var(--gold); border-radius: 99px;
+}
+.nav-idx {
+  font-family: var(--font-num); font-size: 11px;
+  color: var(--text-3); width: 16px; flex: none;
+}
+.nav-item.active .nav-idx { color: var(--gold-dim); }
+.nav-body { flex: 1; min-width: 0; }
+.nav-name { display: block; font-size: 13.5px; font-weight: 500; }
+.nav-hint { display: block; font-size: 11px; color: var(--text-3); margin-top: 1px; }
+.nav-item.active .nav-hint { color: rgba(232,180,74,.55); }
+
+.nav-state {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--line-strong); flex: none;
+}
+.nav-state.done { background: var(--green); }
+.nav-state.running { background: var(--gold); animation: pulse 1.2s infinite; }
+.nav-state.failed { background: var(--red); }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.8); }
+}
+
+.side-foot {
+  padding: var(--s3) var(--s4); border-top: 1px solid var(--line);
+  font-size: 11px; color: var(--text-3); line-height: 1.7;
+}
+.env-row { display: flex; justify-content: space-between; gap: var(--s2); }
+.env-row span:last-child { color: var(--text-2); font-family: var(--font-num); }
+
+/* 主区 */
+.main { display: flex; flex-direction: column; overflow: hidden; }
+
+.topbar {
+  height: 60px; flex: none;
+  display: flex; align-items: center; gap: var(--s4);
+  padding: 0 var(--s6);
+  border-bottom: 1px solid var(--line);
+  background: rgba(17,20,27,.85);
+  backdrop-filter: blur(12px);
+}
+.topbar h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.topbar .sub { font-size: 12.5px; color: var(--text-3); }
+.topbar-spacer { flex: 1; }
+
+.stage {
+  flex: 1; overflow-y: auto;
+  padding: var(--s6) var(--s6) var(--s10);
+}
+.stage-inner { max-width: 1180px; margin: 0 auto; }
+
+/* ------------------------------------------------ 组件 */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: var(--s5);
+}
+.card + .card { margin-top: var(--s4); }
+
+.card-head {
+  display: flex; align-items: baseline; gap: var(--s3);
+  margin-bottom: var(--s4);
+}
+.card-head h2 {
+  font-size: 13px; font-weight: 600; letter-spacing: 0.06em;
+  color: var(--text-2); text-transform: uppercase;
+}
+.card-head .note { font-size: 12px; color: var(--text-3); margin-left: auto; }
+
+.btn {
+  height: 36px; padding: 0 var(--s4);
+  border-radius: var(--r-sm);
+  font-size: 13.5px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: var(--s2);
+  transition: all 150ms var(--ease);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  background: var(--surface-2);
+}
+.btn:hover { background: var(--surface-3); border-color: var(--text-3); }
+.btn:active { transform: scale(.97); }
+.btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+
+.btn-primary {
+  background: var(--gold); color: #171203; border-color: transparent;
+  font-weight: 600;
+}
+.btn-primary:hover { background: #f2c463; border-color: transparent; }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+.btn-ghost:hover { background: var(--surface-2); color: var(--text); }
+.btn-sm { height: 30px; padding: 0 var(--s3); font-size: 12.5px; }
+
+.field { margin-bottom: var(--s4); }
+.field label {
+  display: block; font-size: 12.5px; color: var(--text-2);
+  margin-bottom: var(--s2);
+}
+.field .hint { font-size: 11.5px; color: var(--text-3); margin-top: var(--s1); }
+
+input[type="text"], input[type="number"], select, textarea {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 0 var(--s3);
+  height: 38px;
+  outline: none;
+  transition: border-color 150ms var(--ease), background 150ms var(--ease);
+}
+textarea {
+  height: auto; padding: var(--s3);
+  line-height: 1.75; resize: vertical; min-height: 120px;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--gold-dim); background: var(--surface-3);
+}
+
+.row { display: flex; gap: var(--s3); align-items: center; }
+.row-end { margin-left: auto; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--s4); }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--s4); }
+
+.chip {
+  display: inline-flex; align-items: center; gap: var(--s1);
+  height: 22px; padding: 0 var(--s2);
+  border-radius: 99px; font-size: 11.5px;
+  border: 1px solid var(--line-strong); color: var(--text-2);
+}
+.chip-done { color: var(--green); border-color: rgba(78,201,122,.35); background: rgba(78,201,122,.08); }
+.chip-run { color: var(--gold); border-color: rgba(232,180,74,.35); background: var(--gold-ghost); }
+.chip-err { color: var(--red); border-color: rgba(240,86,74,.35); background: rgba(240,86,74,.08); }
+
+.progress {
+  height: 3px; background: var(--line);
+  border-radius: 99px; overflow: hidden; margin-top: var(--s3);
+}
+.progress > i {
+  display: block; height: 100%; width: 0;
+  background: linear-gradient(90deg, var(--gold), #f5d38a);
+  transition: width 300ms var(--ease);
+}
+
+.empty {
+  padding: var(--s8) var(--s4);
+  text-align: center; color: var(--text-3); font-size: 13px;
+}
+
+/* 阶段说明条 */
+.brief {
+  /* 注意：这里不能用 display:flex —— 说明文字是纯文本节点，
+     flex 会把每一段文字当成独立 item 横向拆开（实测竖着排成一列）。 */
+  display: block;
+  padding: var(--s3) var(--s4);
+  background: var(--surface-2); border-radius: var(--r-md);
+  border-left: 2px solid var(--gold-dim);
+  font-size: 12.5px; color: var(--text-2); line-height: 1.7;
+  margin-bottom: var(--s4);
+}
+.brief b {
+  /* 关键词用金色 + 淡底而不是加粗：12.5px 的中文在深底上加粗几乎看不出
+     层次（截图里就是一团深色），加色才是真的「被看见」。 */
+  color: var(--gold);
+  font-weight: 600;
+  background: rgba(232, 180, 74, 0.1);
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+/* 角色卡 */
+.cast-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px,1fr)); gap: var(--s3); }
+.cast {
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r-md); padding: var(--s3) var(--s4);
+  transition: border-color 150ms var(--ease);
+}
+.cast:hover { border-color: var(--line-strong); }
+.cast-name { font-size: 14px; font-weight: 600; }
+.cast-meta { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+.cast-voice { margin-top: var(--s3); }
+.cast-voice select { height: 32px; font-size: 12.5px; }
+
+/* 台詞表 */
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th {
+  text-align: left; font-weight: 500; font-size: 11.5px;
+  color: var(--text-3); padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; background: var(--surface); z-index: 1;
+}
+.table td { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); vertical-align: top; }
+.table tr:hover td { background: var(--surface-2); }
+.table .num { font-family: var(--font-num); color: var(--text-3); font-size: 11.5px; }
+.table .dlg { color: var(--gold); }
+
+/* 分辨率选择 */
+.res-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--s3); }
+.res {
+  text-align: left; padding: var(--s4);
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  transition: all 150ms var(--ease);
+}
+.res:hover { border-color: var(--line-strong); }
+.res.on {
+  border-color: var(--gold); background: var(--gold-ghost);
+  box-shadow: inset 0 0 0 1px rgba(232,180,74,.25);
+}
+.res-name { font-size: 15px; font-weight: 600; }
+.res.on .res-name { color: var(--gold); }
+.res-px { font-family: var(--font-num); font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+.res-speed { font-size: 11.5px; color: var(--text-2); margin-top: var(--s3); }
+.res-tag {
+  display: inline-block; font-size: 10.5px; padding: 1px 6px;
+  border-radius: 4px; margin-left: var(--s2);
+}
+.tag-measured { background: rgba(78,201,122,.12); color: var(--green); }
+.tag-est { background: rgba(154,164,181,.12); color: var(--text-3); }
+
+/* 镜头列表 */
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px,1fr)); gap: var(--s3); }
+.shot {
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r-md); overflow: hidden;
+}
+.shot-thumb {
+  aspect-ratio: 9 / 16; background: linear-gradient(160deg, #14181f, #0d1015);
+  display: flex; align-items: center; justify-content: center;
+  position: relative; overflow: hidden;
+}
+.shot-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot-thumb .ph { font-size: 11px; color: var(--text-3); }
+.shot-bar {
+  display: flex; align-items: center; gap: var(--s1);
+  padding: var(--s2); font-size: 11px; color: var(--text-3);
+}
+.shot-bar .idx { font-family: var(--font-num); }
+
+/* ------------------------------------------------ 字幕画布（核心交互） */
+.export-layout { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: var(--s6); }
+
+.canvas-wrap { position: relative; }
+.canvas-frame {
+  position: relative;
+  /* 高度定值、宽度由 aspect-ratio 反推：9:16 竖屏在 420px 宽时高达 747px，
+     会顶出视口让右侧控件滚出屏幕。限高后画布居中，两栏仍能同屏对比。 */
+  height: min(60vh, 700px);
+  aspect-ratio: 9 / 16;
+  width: auto;
+  margin-inline: auto;
+  background: #000;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  cursor: crosshair;
+  user-select: none;
+}
+.canvas-frame video, .canvas-frame img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+
+/* 6:4 参考线：默认字幕锚点 */
+.guide {
+  position: absolute; left: 0; right: 0; height: 0;
+  border-top: 1px dashed rgba(62,207,207,.45);
+  pointer-events: none;
+}
+.guide::after {
+  content: "6:4"; position: absolute; right: 6px; top: 2px;
+  font-family: var(--font-num); font-size: 9px;
+  color: var(--cyan); opacity: .7;
+}
+
+.sub-layer {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(0,0,0,.28);
+  color: #fff;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.35;
+  text-shadow: 0 1px 3px rgba(0,0,0,.9), 0 0 1px rgba(0,0,0,1);
+  cursor: grab;
+  transition: box-shadow 150ms var(--ease), background 150ms var(--ease);
+  max-width: 92%;
+  word-break: break-word;
+}
+.sub-layer:hover { background: rgba(232,180,74,.18); box-shadow: 0 0 0 1px rgba(232,180,74,.5); }
+.sub-layer.dragging { cursor: grabbing; background: rgba(232,180,74,.26); box-shadow: 0 0 0 2px var(--gold); }
+.sub-layer .tag {
+  position: absolute; top: -18px; left: 50%; transform: translateX(-50%);
+  font-size: 9px; font-family: var(--font-num); white-space: nowrap;
+  color: var(--gold); opacity: 0; transition: opacity 150ms;
+  background: rgba(0,0,0,.75); padding: 1px 5px; border-radius: 3px;
+}
+.sub-layer:hover .tag, .sub-layer.dragging .tag { opacity: 1; }
+
+.canvas-foot {
+  display: flex; align-items: center; gap: var(--s3);
+  margin-top: var(--s3); font-size: 11.5px; color: var(--text-3);
+}
+.canvas-foot .val { font-family: var(--font-num); color: var(--text-2); }
+
+.slider-row { display: flex; align-items: center; gap: var(--s3); }
+.slider-row input[type="range"] {
+  flex: 1; height: 32px; padding: 0; background: transparent;
+  -webkit-appearance: none; appearance: none;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px; background: var(--line-strong); border-radius: 99px;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--gold); margin-top: -6px;
+  box-shadow: 0 0 0 3px rgba(232,180,74,.18);
+}
+.slider-row .val {
+  font-family: var(--font-num); font-size: 12.5px;
+  color: var(--text); min-width: 44px; text-align: right;
+}
+
+/* BGM 段落条 */
+.bgm-track { display: flex; height: 30px; border-radius: var(--r-sm); overflow: hidden; border: 1px solid var(--line); }
+.bgm-seg {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10.5px; color: #171203; background: var(--gold);
+  border-right: 1px solid rgba(0,0,0,.2);
+  white-space: nowrap; overflow: hidden;
+}
+.bgm-seg:nth-child(even) { background: #c9963a; }
+
+/* 时间轴 */
+.tl-wrap { max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+
+/* 音色库 */
+.voice {
+  display: flex; align-items: center; gap: var(--s3);
+  padding: var(--s3); border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--surface-2);
+}
+.voice + .voice { margin-top: var(--s2); }
+.voice-name { font-size: 13.5px; font-weight: 500; }
+.voice-meta { font-size: 11px; color: var(--text-3); }
+
+/* 交错淡入 */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fadein { animation: rise 320ms var(--ease) both; }
+
+/* toast */
+.toast-host {
+  position: fixed; right: var(--s5); bottom: var(--s5);
+  display: flex; flex-direction: column; gap: var(--s2);
+  z-index: 90; pointer-events: none;
+}
+.toast {
+  padding: var(--s3) var(--s4); border-radius: var(--r-md);
+  background: var(--surface-3); border: 1px solid var(--line-strong);
+  font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.5);
+  animation: rise 240ms var(--ease) both;
+  max-width: 380px;
+}
+.toast.err { border-color: rgba(240,86,74,.5); color: #ffb8b2; }
+
+@media (max-width: 1080px) {
+  .shell { grid-template-columns: 200px minmax(0,1fr); }
+  .export-layout { grid-template-columns: minmax(0, 320px) minmax(0,1fr); }
+  .res-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- ------------------------------------------------ 侧栏 -->
+  <aside class="side">
+    <div class="brand">
+      <div class="brand-mark"><i class="brand-dot"></i>ONEDRAMA</div>
+      <div class="brand-sub">解说漫制作台</div>
+    </div>
+
+    <div class="project-pick">
+      <select id="projectSel" title="切换项目"></select>
+    </div>
+
+    <nav class="nav" id="nav"></nav>
+
+    <div class="side-foot">
+      <div class="env-row"><span>ComfyUI</span><span id="envComfy">—</span></div>
+      <div class="env-row"><span>tela</span><span id="envTela">—</span></div>
+      <div class="env-row"><span>GPU 队列</span><span id="envQueue">—</span></div>
+    </div>
+  </aside>
+
+  <!-- ------------------------------------------------ 主区 -->
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1 id="stageTitle">小说导入</h1>
+        <div class="sub" id="stageSub">把小说原文交给流水线</div>
+      </div>
+      <div class="topbar-spacer"></div>
+      <button class="btn btn-sm btn-ghost" id="btnRefresh">刷新状态</button>
+    </div>
+    <div class="stage"><div class="stage-inner" id="view"></div></div>
+  </main>
+</div>
+<div class="toast-host" id="toasts"></div>
+
+<script>
+/* ============================================================
+   数据层
+   ============================================================ */
+const api = async (path, opts = {}) => {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch (e) { /* 非 JSON 错误体 */ }
+    throw new Error(detail);
+  }
+  return res.status === 204 ? null : res.json();
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+
+function toast(msg, isErr = false) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (isErr ? ' err' : '');
+  el.textContent = msg;
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), isErr ? 6000 : 3200);
+}
+
+/* ------------------------------------------------------------
+   六个模块：把十个技术阶段收成使用者能理解的分组
+
+   为什么不是十个导航项：后端阶段是技术切分（analyze / cast / script /
+   segment …），使用者关心的是「我在做哪一步」。导航按使用者心智分组，
+   组内再把技术阶段串起来，比直接暴露十个阶段少一半认知负担。
+   ------------------------------------------------------------ */
+const MODULES = [
+  {
+    key: 'import', name: '小说导入', hint: '原文 · 章节切分',
+    title: '小说导入', sub: '把小说原文交给流水线',
+    brief: '支持粘贴或拖入 <b>.txt / .md</b>。少于 <b>200 字</b>无法分析——故事引擎需要足够的上下文才能切出分镜。',
+    stages: ['ingest', 'analyze'],
+  },
+  {
+    key: 'assets', name: '资产提取', hint: '角色 · 台词 · 音色',
+    title: '资产提取', sub: '从原文里抽出角色与台词，并分配音色',
+    brief: '对白归属用大模型按<b>整段场景</b>判断（实测准确率显著高于逐句）。判错的句子可以在这里直接改说话人。',
+    stages: ['cast', 'script'],
+  },
+  {
+    key: 'voice', name: '音色设计', hint: '音色库 · 试听',
+    title: '音色设计', sub: '为每个角色造一条专属音色',
+    brief: '音色靠<b>文字描述</b>生成，描述里写清年龄、音高、语速、语气与禁用项。样音文本用该角色的第一句台词，试听时最接近实际效果。',
+    stages: ['voices'],
+  },
+  {
+    key: 'visual', name: '画面制作', hint: '分辨率 · 首帧 · 视频',
+    title: '画面制作', sub: '选分辨率，出首帧，再让首帧动起来',
+    brief: '先按分镜出首帧，再用 <b>tela</b> 把首帧推成视频。分辨率越高越慢，见下方实测耗时。',
+    stages: ['images', 'videos'],
+  },
+  {
+    key: 'audio', name: '配音 + BGM', hint: '逐句配音 · 配乐',
+    title: '配音 + BGM', sub: '逐句配音，按情绪铺配乐',
+    brief: '配音按<b>句</b>生成并记录实测时长，时间轴由此而来。BGM 按段落表铺，人声出现时自动下压（ducking）。',
+    stages: ['segment', 'tts'],
+  },
+  {
+    key: 'export', name: '拼接导出', hint: '字幕 · 混音 · 成片',
+    title: '拼接导出', sub: '对字幕、混音、出成片',
+    brief: '字幕默认压在画面 <b>6:4</b> 分界处（下方 40% 的顶边）。可以直接拖到想要的位置，改完点渲染。',
+    stages: ['render'],
+  },
+];
+
+const STAGE_LABEL = {
+  ingest: '导入原文', analyze: '分析小说', cast: '角色识别', script: '解说稿',
+  segment: '拆句', images: '首帧出图', videos: '视频生成', voices: '音色设计',
+  tts: '逐句配音', render: '渲染成片',
+};
+
+/* 分辨率三档：像素值全部对齐 32（tela 的硬要求）。
+   耗时：480p 与 1088p 是实测值，768p 是按像素比线性插值 —— 标出来，
+   免得把估算当实测用。 */
+const RESOLUTIONS = [
+  { key: '480p', w: 480, h: 864, label: '480p', speed: '21.6 s / 秒视频', measured: true, note: '预览级，细节丢失明显' },
+  { key: '768p', w: 768, h: 1344, label: '768p', speed: '≈ 45 s / 秒视频', measured: false, note: '折中档' },
+  { key: '1088p', w: 1088, h: 1920, label: '1088p', speed: '120 s / 秒视频', measured: true, note: '成片级，细节完整' },
+];
+
+const FONTS = ['Microsoft YaHei', 'SimHei', 'SimSun', 'KaiTi', 'Noto Sans SC', 'Arial'];
+
+/* ------------------------------------------------------------
+   状态
+   ------------------------------------------------------------ */
+const S = {
+  projects: [],
+  slug: null,
+  project: null,
+  stageList: [],
+  voices: [],
+  timeline: null,
+  backends: null,
+  module: 'import',
+  busy: {},
+  sub: { anchor_x: 0.5, anchor_y: 0.6, font: 'Microsoft YaHei', size: 62 },
+  resKey: '1088p',
+};
+
+/* ============================================================
+   侧栏
+   ============================================================ */
+function renderNav() {
+  const stages = S.project?.stages || {};
+  $('nav').innerHTML = MODULES.map((m, i) => {
+    const st = m.stages.map((s) => stages[s] || {}).reduce((acc, cur) => {
+      if (cur.status === 'failed') return { status: 'failed' };
+      if (cur.status === 'running') return { status: 'running' };
+      if (acc.status !== 'failed' && acc.status !== 'running' && cur.status === 'done') return { status: 'done' };
+      return acc;
+    }, { status: 'pending' });
+    return `
+      <button class="nav-item ${S.module === m.key ? 'active' : ''}" data-mod="${m.key}">
+        <span class="nav-idx">${String(i + 1).padStart(2, '0')}</span>
+        <span class="nav-body">
+          <span class="nav-name">${esc(m.name)}</span>
+          <span class="nav-hint">${esc(m.hint)}</span>
+        </span>
+        <span class="nav-state ${st.status === 'done' ? 'done' : st.status === 'running' ? 'running' : st.status === 'failed' ? 'failed' : ''}"></span>
+      </button>`;
+  }).join('');
+  $('nav').querySelectorAll('.nav-item').forEach((el) => {
+    el.onclick = () => { S.module = el.dataset.mod; renderNav(); renderView(); };
+  });
+}
+
+/* ============================================================
+   工具
+   ============================================================ */
+const fmtTime = (sec) => {
+  const s = Number(sec || 0);
+  const m = Math.floor(s / 60);
+  return `${m}:${(s % 60).toFixed(2).padStart(5, '0')}`;
+};
+
+function fileUrl(relPath) {
+  if (!S.slug) return '';
+  return `/api/projects/${encodeURIComponent(S.slug)}/file?path=${encodeURIComponent(relPath)}`;
+}
+
+function stageChip(st) {
+  if (!st || !st.status || st.status === 'pending') return '<span class="chip">未开始</span>';
+  if (st.status === 'running') return '<span class="chip chip-run">进行中</span>';
+  if (st.status === 'failed') return '<span class="chip chip-err">失败</span>';
+  return '<span class="chip chip-done">已完成</span>';
+}
+
+/* 跑一个阶段，并通过 SSE 跟进度。返回 Promise，完成即 resolve。 */
+function runStage(stage, options = {}) {
+  if (!S.slug) { toast('先选一个项目', true); return Promise.reject(new Error('no project')); }
+  S.busy[stage] = true;
+  return api(`/api/projects/${encodeURIComponent(S.slug)}/run/${stage}`, {
+    method: 'POST',
+    body: JSON.stringify({ options }),
+  }).then(({ job_id }) => new Promise((resolve, reject) => {
+    const es = new EventSource(`/api/jobs/${job_id}/events`);
+    const tick = (ev) => {
+      const d = JSON.parse(ev.data);
+      progressUI(stage, d);
+      if (d.status === 'done' || d.status === 'failed') {
+        es.close();
+        S.busy[stage] = false;
+        if (d.status === 'done') resolve(d); else reject(new Error(d.error || '阶段失败'));
+        refreshProject().then(() => { renderNav(); renderView(); });
+      }
+    };
+    es.onmessage = tick;
+    es.onerror = () => { es.close(); S.busy[stage] = false; reject(new Error('进度连接中断')); };
+  }));
+}
+
+function progressUI(stage, d) {
+  const bar = $('bar-' + stage);
+  if (bar) bar.style.width = `${d.progress || 0}%`;
+  const msg = $('msg-' + stage);
+  if (msg) msg.textContent = d.message || '';
+}
+
+/* ============================================================
+   视图分发
+   ============================================================ */
+function renderView() {
+  const mod = MODULES.find((m) => m.key === S.module) || MODULES[0];
+  $('stageTitle').textContent = mod.title;
+  $('stageSub').textContent = mod.sub;
+  if (!S.slug) {
+    $('view').innerHTML = `<div class="card"><div class="empty">
+      还没有项目。左侧下拉框里没有可选项目时，先在下方的输入框里建一个。<br /><br />
+      <button class="btn btn-primary" onclick="createProject()">新建项目</button>
+    </div></div>`;
+    return;
+  }
+  const fn = VIEWS[mod.key];
+  $('view').innerHTML = fn();
+  if (VIEW_HOOKS[mod.key]) VIEW_HOOKS[mod.key]();
+}
+
+const VIEWS = {};
+const VIEW_HOOKS = {};
+
+/* ============================================================
+   ① 小说导入
+   ============================================================ */
+VIEWS.import = () => {
+  const st = S.project?.stages?.ingest || {};
+  const an = S.project?.stages?.analyze || {};
+  return `
+    <div class="brief">${MODULES[0].brief}</div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>原文</h2>
+        <span class="note" id="charCount">0 字</span></div>
+      <div class="field">
+        <textarea id="srcText" placeholder="把小说原文粘贴到这里，或把 .txt / .md 文件拖进这个框"></textarea>
+        <div class="hint">也可以放进 work/projects/&lt;slug&gt;/source/text.md</div>
+      </div>
+      <div class="row">
+        <button class="btn btn-primary" id="btnIngest">导入原文</button>
+        <button class="btn" id="btnAnalyze" ${st.status === 'done' ? '' : 'disabled'}>分析小说</button>
+        <span class="row-end">${stageChip(st)} ${stageChip(an)}</span>
+      </div>
+      <div class="progress"><i id="bar-ingest"></i></div>
+      <div class="hint" id="msg-ingest"></div>
+    </div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>流水线</h2><span class="note">十个技术阶段</span></div>
+      <div class="table" style="font-size:12.5px">
+        ${S.stageList.map((s, i) => {
+          const rec = S.project?.stages?.[s.key] || {};
+          return `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)">
+            <span class="num" style="width:28px">${String(i + 1).padStart(2, '0')}</span>
+            <span style="flex:1">${esc(s.label)}</span>
+            ${stageChip(rec)}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+};
+
+VIEW_HOOKS.import = () => {
+  const ta = $('srcText');
+  const cc = $('charCount');
+  const upd = () => { cc.textContent = `${ta.value.trim().length} 字`; };
+  ta.addEventListener('input', upd);
+  ta.addEventListener('dragover', (e) => { e.preventDefault(); ta.style.borderColor = 'var(--gold)'; });
+  ta.addEventListener('dragleave', () => { ta.style.borderColor = ''; });
+  ta.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    ta.style.borderColor = '';
+    const f = e.dataTransfer.files[0];
+    if (!f) return;
+    ta.value = await f.text();
+    upd();
+  });
+  $('btnIngest').onclick = async () => {
+    const text = ta.value.trim();
+    if (text.length < 200) return toast('原文至少 200 字', true);
+    try {
+      await runStage('ingest', { text });
+      toast('原文已导入');
+    } catch (err) { toast(String(err.message || err), true); }
+  };
+  $('btnAnalyze').onclick = async () => {
+    try {
+      await runStage('analyze');
+      toast('分析完成');
+    } catch (err) { toast(String(err.message || err), true); }
+  };
+};
+
+/* ============================================================
+   ② 资产提取
+   ============================================================ */
+VIEWS.assets = () => {
+  const cast = S.project?.stages?.cast || {};
+  const script = S.project?.stages?.script || {};
+  const voiceOpts = (cur) => `<option value="">未分配</option>` + S.voices.map((v) =>
+    `<option value="${esc(v.id)}" ${cur === v.id ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
+
+  const chars = S.castData?.characters || [];
+  const lines = S.castData?.lines || [];
+
+  return `
+    <div class="brief">${MODULES[1].brief}</div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>角色</h2>
+        <span class="note">${chars.length} 个角色 · 合计 ${S.castData?.stats?.mentions ?? '—'} 次提及</span></div>
+      <div class="row" style="margin-bottom:var(--s4)">
+        <button class="btn btn-primary btn-sm" id="btnCast">识别角色</button>
+        <button class="btn btn-sm" id="btnScript" ${cast.status === 'done' ? '' : 'disabled'}>生成解说稿</button>
+        <span class="row-end">${stageChip(cast)} ${stageChip(script)}</span>
+      </div>
+      <div class="progress"><i id="bar-cast"></i></div>
+      <div class="hint" id="msg-cast" style="margin-bottom:var(--s3)"></div>
+
+      ${chars.length ? `<div class="cast-grid">${chars.map((c) => `
+        <div class="cast">
+          <div class="cast-name">${esc(c.name)}${c.is_narrator ? ' <span class="chip" style="height:18px">旁白</span>' : ''}</div>
+          <div class="cast-meta">${esc(c.id)} · 提及 ${c.mention_count ?? 0} 次</div>
+          <div class="cast-voice">
+            <select data-char="${esc(c.id)}" class="castVoice">${voiceOpts(c.voice_id)}</select>
+          </div>
+        </div>`).join('')}</div>`
+        : '<div class="empty">还没有角色数据。先跑「识别角色」。</div>'}
+    </div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>台词</h2>
+        <span class="note">${lines.filter((l) => l.kind === 'dialogue').length} 句对白 / 共 ${lines.length} 句</span></div>
+      ${lines.length ? `<div class="table" style="max-height:420px;overflow:auto">
+        <table class="table">
+          <thead><tr><th style="width:36px">#</th><th style="width:80px">角色</th>
+            <th style="width:56px">类型</th><th>台词</th><th style="width:120px">依据</th></tr></thead>
+          <tbody>${lines.map((l, i) => `
+            <tr>
+              <td class="num">${i + 1}</td>
+              <td>${esc(l.speaker_name || '旁白')}</td>
+              <td class="${l.kind === 'dialogue' ? 'dlg' : ''}">${l.kind === 'dialogue' ? '对白' : '旁白'}</td>
+              <td>${esc(l.text)}</td>
+              <td class="num" style="font-size:10.5px">${esc(l.evidence || '')}</td>
+            </tr>`).join('')}</tbody>
+        </table></div>`
+        : '<div class="empty">还没有台词。先跑「识别角色」。</div>'}
+    </div>`;
+};
+
+VIEW_HOOKS.assets = () => {
+  $('btnCast').onclick = async () => {
+    try { await runStage('cast'); toast('角色已识别'); }
+    catch (err) { toast(String(err.message || err), true); }
+  };
+  $('btnScript').onclick = async () => {
+    try { await runStage('script'); toast('解说稿已生成'); }
+    catch (err) { toast(String(err.message || err), true); }
+  };
+  document.querySelectorAll('.castVoice').forEach((sel) => {
+    sel.onchange = async () => {
+      try {
+        await api(`/api/projects/${encodeURIComponent(S.slug)}/settings`, {
+          method: 'POST',
+          body: JSON.stringify({ voice_map: { [sel.dataset.char]: sel.value } }),
+        });
+        toast('音色已绑定');
+      } catch (err) { toast(String(err.message || err), true); }
+    };
+  });
+};
+
+/* ============================================================
+   ③ 音色设计
+   ============================================================ */
+VIEWS.voice = () => {
+  const st = S.project?.stages?.voices || {};
+  return `
+    <div class="brief">${MODULES[2].brief}</div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>音色库</h2><span class="note">${S.voices.length} 条</span></div>
+      ${S.voices.length ? S.voices.map((v) => `
+        <div class="voice">
+          <div style="flex:1">
+            <div class="voice-name">${esc(v.name)}</div>
+            <div class="voice-meta">${esc(v.id)}${v.duration_seconds ? ' · ' + Number(v.duration_seconds).toFixed(1) + ' s' : ''}${v.designed ? ' · 设计生成' : ''}</div>
+          </div>
+          <audio controls preload="none" style="height:28px;width:180px"
+            src="/api/voices/${encodeURIComponent(v.id)}/audio"></audio>
+        </div>`).join('')
+        : '<div class="empty">音色库是空的。用下方表单造一条。</div>'}
+      <div class="row" style="margin-top:var(--s4)">
+        <button class="btn btn-primary btn-sm" id="btnVoices">按角色批量设计</button>
+        <span class="row-end">${stageChip(st)}</span>
+      </div>
+      <div class="progress"><i id="bar-voices"></i></div>
+      <div class="hint" id="msg-voices"></div>
+    </div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>造一条新音色</h2></div>
+      <div class="grid-2">
+        <div class="field">
+          <label>音色名</label>
+          <input type="text" id="vName" placeholder="例如：阴冷旁白" />
+        </div>
+        <div class="field">
+          <label>样音文本</label>
+          <input type="text" id="vSample" value="雨夜，老城区第七人民医院的招牌只剩半边亮着。" />
+        </div>
+      </div>
+      <div class="field">
+        <label>音色描述</label>
+        <textarea id="vInstruct" rows="4" placeholder="中年男声，中文普通话。低沉沙哑，胸腔共鸣厚，语速偏慢，句尾带一点气声；说关键信息时突然压低、咬字变清。禁用：播音腔、明亮少年音。"></textarea>
+        <div class="hint">写清年龄 / 音高 / 语速 / 语气，并列出要避免的风格，比只写「低沉的男声」效果好得多。</div>
+      </div>
+      <button class="btn" id="btnDesign">生成样音</button>
+    </div>`;
+};
+
+VIEW_HOOKS.voice = () => {
+  $('btnVoices').onclick = async () => {
+    try { await runStage('voices', { design: true }); toast('音色设计完成'); }
+    catch (err) { toast(String(err.message || err), true); }
+  };
+  $('btnDesign').onclick = async () => {
+    const name = $('vName').value.trim();
+    const instruct = $('vInstruct').value.trim();
+    const sample = $('vSample').value.trim();
+    if (!name || !instruct) return toast('音色名与描述都要填', true);
+    const btn = $('btnDesign');
+    btn.disabled = true; btn.textContent = '生成中…';
+    try {
+      await api('/api/voices/design', {
+        method: 'POST',
+        body: JSON.stringify({ name, instruct, sample_text: sample }),
+      });
+      toast('样音已生成');
+      await loadVoices();
+      renderView();
+    } catch (err) { toast(String(err.message || err), true); }
+    finally { btn.disabled = false; btn.textContent = '生成样音'; }
+  };
+};
+
+/* ============================================================
+   ④ 画面制作
+   ============================================================ */
+VIEWS.visual = () => {
+  const imgs = S.project?.stages?.images || {};
+  const vids = S.project?.stages?.videos || {};
+  const shots = S.shots || [];
+
+  return `
+    <div class="brief">${MODULES[3].brief}</div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>分辨率</h2><span class="note">决定单条视频的生成耗时</span></div>
+      <div class="res-grid">
+        ${RESOLUTIONS.map((r) => `
+          <button class="res ${S.resKey === r.key ? 'on' : ''}" data-res="${r.key}">
+            <div class="res-name">${r.label}
+              <span class="res-tag ${r.measured ? 'tag-measured' : 'tag-est'}">${r.measured ? '实测' : '插值'}</span>
+            </div>
+            <div class="res-px">${r.w} × ${r.h}</div>
+            <div class="res-speed">${r.speed}</div>
+            <div class="res-px" style="margin-top:4px">${esc(r.note)}</div>
+          </button>`).join('')}
+      </div>
+      <div class="hint" style="margin-top:var(--s3)">
+        耗时按「每秒成片」计。3 秒镜头：480p ≈ 65 s，1088p ≈ 365 s。
+      </div>
+    </div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>镜头</h2>
+        <span class="note" id="shotNote">${shots.length} 个镜头</span></div>
+      <div class="row" style="margin-bottom:var(--s4)">
+        <button class="btn btn-primary btn-sm" id="btnImages">生成首帧</button>
+        <button class="btn btn-sm" id="btnVideos" ${imgs.status === 'done' ? '' : 'disabled'}>生成视频</button>
+        <span class="row-end">${stageChip(imgs)} ${stageChip(vids)}</span>
+      </div>
+      <div class="progress"><i id="bar-images"></i></div>
+      <div class="hint" id="msg-images" style="margin-bottom:var(--s2)"></div>
+      <div class="progress"><i id="bar-videos"></i></div>
+      <div class="hint" id="msg-videos" style="margin-bottom:var(--s3)"></div>
+
+      ${shots.length ? `<div class="shots">${shots.map((s) => `
+        <div class="shot">
+          <div class="shot-thumb">
+            <img src="${fileUrl('images/' + s.shot_id + '.png')}" alt=""
+                 onerror="this.style.display='none';this.parentNode.innerHTML='<span class=ph>无首帧</span>'" />
+          </div>
+          <div class="shot-bar"><span class="idx">${esc(s.shot_id.replace('shot_', ''))}</span>
+            <span style="margin-left:auto">${s.duration ? s.duration + 's' : ''}</span></div>
+        </div>`).join('')}</div>`
+        : '<div class="empty">还没有分镜数据。</div>'}
+    </div>`;
+};
+
+VIEW_HOOKS.visual = () => {
+  document.querySelectorAll('.res').forEach((el) => {
+    el.onclick = async () => {
+      S.resKey = el.dataset.res;
+      const r = RESOLUTIONS.find((x) => x.key === S.resKey);
+      try {
+        await api(`/api/projects/${encodeURIComponent(S.slug)}/settings`, {
+          method: 'POST',
+          body: JSON.stringify({ video_size: `${r.w}x${r.h}` }),
+        });
+        renderView();
+      } catch (err) { toast(String(err.message || err), true); }
+    };
+  });
+  $('btnImages').onclick = async () => {
+    try { await runStage('images'); toast('首帧已生成'); }
+    catch (err) { toast(String(err.message || err), true); }
+  };
+  $('btnVideos').onclick = async () => {
+    try { await runStage('videos', { video_backend: 'auto' }); toast('视频已生成'); }
+    catch (err) { toast(String(err.message || err), true); }
+  };
+};
+
+/* ============================================================
+   ⑤ 配音 + BGM
+   ============================================================ */
+VIEWS.audio = () => {
+  const seg = S.project?.stages?.segment || {};
+  const tts = S.project?.stages?.tts || {};
+  const tl = S.timeline;
+  const segs = tl?.segments || [];
+
+  return `
+    <div class="brief">${MODULES[4].brief}</div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>配音</h2>
+        <span class="note">${segs.length} 句 · 总时长 ${tl ? fmtTime(tl.total_seconds) : '—'}</span></div>
+      <div class="row" style="margin-bottom:var(--s4)">
+        <button class="btn btn-sm" id="btnSegment">拆句</button>
+        <button class="btn btn-primary btn-sm" id="btnTts" ${seg.status === 'done' ? '' : 'disabled'}>逐句配音</button>
+        <span class="row-end">${stageChip(seg)} ${stageChip(tts)}</span>
+      </div>
+      <div class="progress"><i id="bar-tts"></i></div>
+      <div class="hint" id="msg-tts" style="margin-bottom:var(--s3)"></div>
+
+      ${segs.length ? `<div class="tl-wrap"><table class="table">
+        <thead><tr><th style="width:110px">时间</th><th style="width:72px">角色</th>
+          <th style="width:50px">类型</th><th>台词</th><th style="width:64px">时长</th></tr></thead>
+        <tbody>${segs.map((s) => `
+          <tr>
+            <td class="num">${fmtTime(s.start_seconds)}–${fmtTime(s.end_seconds)}</td>
+            <td>${esc(s.speaker_name || '旁白')}</td>
+            <td class="${s.kind === 'dialogue' ? 'dlg' : ''}">${s.kind === 'dialogue' ? '对白' : '旁白'}</td>
+            <td>${esc(s.text)}</td>
+            <td class="num">${Number(s.duration_seconds || 0).toFixed(2)}s</td>
+          </tr>`).join('')}</tbody>
+      </table></div>` : '<div class="empty">还没有时间轴。先拆句再配音。</div>'}
+    </div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>BGM 段落</h2><span class="note">按情绪自动分档</span></div>
+      ${tl ? `<div class="bgm-track">
+        ${(S.bgmPlan?.segments || []).map((b) => `
+          <div class="bgm-seg" style="width:${((b.end - b.start) / Math.max(0.01, tl.total_seconds) * 100).toFixed(2)}%"
+               title="${esc(b.mood)} ${fmtTime(b.start)}–${fmtTime(b.end)}">${esc(b.mood)}</div>`).join('')
+        || '<div class="bgm-seg" style="width:100%;background:var(--surface-3);color:var(--text-3)">尚无段落表</div>'}
+      </div>
+      <div class="hint" style="margin-top:var(--s3)">
+        同一情绪连续合并、短于 20 秒的切换并入前段 —— 配乐频繁换台比不换更糟。
+      </div>`
+      : '<div class="empty">先有配音时间轴，才能规划配乐。</div>'}
+    </div>`;
+};
+
+VIEW_HOOKS.audio = () => {
+  $('btnSegment').onclick = async () => {
+    try { await runStage('segment'); toast('拆句完成'); }
+    catch (err) { toast(String(err.message || err), true); }
+  };
+  $('btnTts').onclick = async () => {
+    try { await runStage('tts', { gap_seconds: 0.12, tts_speed: 1.15 }); toast('配音完成'); }
+    catch (err) { toast(String(err.message || err), true); }
+  };
+};
+
+/* ============================================================
+   ⑥ 拼接导出（含字幕拖拽）
+   ============================================================ */
+VIEWS.export = () => {
+  const st = S.project?.stages?.render || {};
+  const hasFinal = !!S.project?.artifacts?.render;
+  return `
+    <div class="brief">${MODULES[5].brief}</div>
+
+    <div class="export-layout">
+      <div class="card fadein" style="padding:var(--s4)">
+        <div class="card-head"><h2>画布</h2><span class="note">拖字幕改位置</span></div>
+        <div class="canvas-wrap">
+          <div class="canvas-frame" id="canvas">
+            ${hasFinal
+              ? `<video id="cvideo" src="${fileUrl('render/final.mp4')}" controls preload="metadata"></video>`
+              : `<img src="${fileUrl('images/shot_001.png')}" alt=""
+                   onerror="this.style.display='none';this.parentNode.innerHTML='<div class=empty style=color:#555>尚无素材</div>'" />`}
+            <div class="guide" id="guide64"></div>
+            <div class="sub-layer" id="subLayer" style="font-family:'${S.sub.font}'">
+              <span class="tag">拖动</span>飞机落地，不过三个小时。
+            </div>
+          </div>
+        </div>
+        <div class="canvas-foot">
+          <span>X <b class="val" id="px">50%</b></span>
+          <span>Y <b class="val" id="py">60%</b></span>
+          <span class="row-end" style="margin-left:auto">
+            <button class="btn btn-ghost btn-sm" id="btnResetPos">回到 6:4</button>
+          </span>
+        </div>
+      </div>
+
+      <div>
+        <div class="card fadein">
+          <div class="card-head"><h2>字幕样式</h2></div>
+          <div class="field">
+            <label>字体</label>
+            <select id="subFont">
+              ${FONTS.map((f) => `<option value="${f}" ${S.sub.font === f ? 'selected' : ''}>${f}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>字号 <span class="hint" style="display:inline">（1080 宽基准，按实际分辨率等比缩放）</span></label>
+            <div class="slider-row">
+              <input type="range" id="subSize" min="24" max="110" step="1" value="${S.sub.size}" />
+              <span class="val" id="subSizeVal">${S.sub.size}</span>
+            </div>
+          </div>
+          <div class="hint">字号存在 1080 基准上，所以 480p / 768p / 1088p 三种成片的字幕相对大小一致。</div>
+        </div>
+
+        <div class="card fadein">
+          <div class="card-head"><h2>导出</h2><span class="note">${stageChip(st)}</span></div>
+          <div class="row">
+            <button class="btn btn-primary" id="btnRender">渲染成片</button>
+            ${hasFinal ? `<a class="btn btn-ghost" href="${fileUrl('render/final.mp4')}" download>下载</a>` : ''}
+          </div>
+          <div class="progress"><i id="bar-render"></i></div>
+          <div class="hint" id="msg-render" style="margin-top:var(--s2)"></div>
+          <div class="hint" style="margin-top:var(--s3)">
+            渲染会按上面设的字体、字号、位置烧字幕，并把 BGM 混进音轨。
+          </div>
+        </div>
+      </div>
+    </div>`;
+};
+
+VIEW_HOOKS.export = () => {
+  const frame = $('canvas');
+  const layer = $('subLayer');
+  const guide = $('guide64');
+
+  const paint = () => {
+    const w = layer.style.left = `${S.sub.anchor_x * 100}%`;
+    layer.style.top = `${S.sub.anchor_y * 100}%`;
+    guide.style.top = `${S.sub.anchor_y * 100}%`;
+    $('px').textContent = `${Math.round(S.sub.anchor_x * 100)}%`;
+    $('py').textContent = `${Math.round(S.sub.anchor_y * 100)}%`;
+    // 画布是按 9:16 缩放的，字幕字号也要按显示宽度等比 —— 否则预览和成片不一致
+    const px = frame.clientWidth / 1080 * S.sub.size;
+    layer.style.fontSize = `${px}px`;
+    layer.style.fontFamily = `'${S.sub.font}'`;
+  };
+  paint();
+  window.addEventListener('resize', paint);
+
+  let dragging = false;
+  const move = (clientX, clientY) => {
+    const r = frame.getBoundingClientRect();
+    S.sub.anchor_x = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    S.sub.anchor_y = Math.min(1, Math.max(0, (clientY - r.top) / r.height));
+    paint();
+  };
+  layer.addEventListener('pointerdown', (e) => {
+    dragging = true; layer.classList.add('dragging');
+    layer.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  layer.addEventListener('pointermove', (e) => { if (dragging) move(e.clientX, e.clientY); });
+  layer.addEventListener('pointerup', (e) => {
+    if (!dragging) return;
+    dragging = false; layer.classList.remove('dragging');
+    layer.releasePointerCapture(e.pointerId);
+    saveSubtitle();
+  });
+  // 点空白也能定位 —— 拖字幕比点画布更常见，但两种都给
+  frame.addEventListener('click', (e) => {
+    if (e.target === frame || e.target.id === 'cvideo' || e.target.tagName === 'IMG') {
+      move(e.clientX, e.clientY);
+      saveSubtitle();
+    }
+  });
+
+  $('btnResetPos').onclick = () => {
+    S.sub.anchor_x = 0.5; S.sub.anchor_y = 0.6;
+    paint();
+    saveSubtitle();
+  };
+  $('subFont').onchange = (e) => {
+    S.sub.font = e.target.value;
+    paint(); saveSubtitle();
+  };
+  $('subSize').oninput = (e) => {
+    S.sub.size = Number(e.target.value);
+    $('subSizeVal').textContent = S.sub.size;
+    paint();
+  };
+  $('subSize').onchange = () => saveSubtitle();
+  $('btnRender').onclick = async () => {
+    try { await runStage('render', { bgm: true }); toast('成片已渲染'); }
+    catch (err) { toast(String(err.message || err), true); }
+  };
+};
+
+let subTimer = null;
+function saveSubtitle() {
+  clearTimeout(subTimer);
+  // 防抖：拖拽会连续触发，每像素一次 POST 没必要
+  subTimer = setTimeout(async () => {
+    try {
+      await api(`/api/projects/${encodeURIComponent(S.slug)}/settings`, {
+        method: 'POST',
+        body: JSON.stringify({
+          subtitle: {
+            anchor_x: Number(S.sub.anchor_x.toFixed(4)),
+            anchor_y: Number(S.sub.anchor_y.toFixed(4)),
+            font: S.sub.font,
+            size: S.sub.size,
+          },
+        }),
+      });
+    } catch (err) { toast(String(err.message || err), true); }
+  }, 350);
+}
+
+/* ============================================================
+   加载
+   ============================================================ */
+async function loadProjects() {
+  S.projects = await api('/api/projects');
+  $('projectSel').innerHTML = S.projects.length
+    ? S.projects.map((p) => `<option value="${esc(p.slug)}">${esc(p.title || p.slug)}</option>`).join('')
+    : '<option value="">（无项目）</option>';
+  if (!S.slug && S.projects.length) S.slug = S.projects[0].slug;
+  if (S.slug) $('projectSel').value = S.slug;
+}
+
+async function refreshProject() {
+  if (!S.slug) return;
+  S.project = await api(`/api/projects/${encodeURIComponent(S.slug)}`);
+  const st = S.project.settings || {};
+
+  // 字幕样式回填：后端没有就保持默认 6:4
+  const sub = st.subtitle || {};
+  S.sub = {
+    anchor_x: typeof sub.anchor_x === 'number' ? sub.anchor_x : 0.5,
+    anchor_y: typeof sub.anchor_y === 'number' ? sub.anchor_y : 0.6,
+    font: sub.font || 'Microsoft YaHei',
+    size: sub.size || 62,
+  };
+
+  // 分辨率回填
+  const vs = st.video_size || '1088x1920';
+  const hit = RESOLUTIONS.find((r) => `${r.w}x${r.h}` === vs);
+  S.resKey = hit ? hit.key : '1088p';
+
+  // 角色/台词
+  try {
+    S.castData = await api(`/api/projects/${encodeURIComponent(S.slug)}/file?path=${encodeURIComponent('cast/cast.json')}`)
+      .catch(() => null);
+  } catch (e) { S.castData = null; }
+
+  // 分镜
+  try {
+    S.shots = (await api(`/api/projects/${encodeURIComponent(S.slug)}/file?path=${encodeURIComponent('story/story.json')}`))?.shots || [];
+  } catch (e) { S.shots = []; }
+
+  // 时间轴
+  try {
+    S.timeline = await api(`/api/projects/${encodeURIComponent(S.slug)}/timeline`);
+    S.bgmPlan = await api(`/api/projects/${encodeURIComponent(S.slug)}/file?path=${encodeURIComponent('audio/bgm_plan.json')}`).catch(() => null);
+  } catch (e) { S.timeline = null; }
+}
+
+async function loadVoices() {
+  // 接口返回的是 {root, count, voices:[...]} 而不是数组；
+  // 条目主键是 `id` 而不是 `voice_id`。这两点都跟直觉相反。
+  try {
+    const data = await api('/api/voices');
+    S.voices = (data && data.voices) || [];
+  } catch (e) { S.voices = []; }
+}
+
+async function loadEnv() {
+  // 状态色：能用=绿，未启动=灰（离线不算故障，只是没开服务），未知=灰
+  const paintEnv = (id, ok, text) => {
+    const el = $(id);
+    el.textContent = text;
+    el.style.color = ok === true ? 'var(--green)' : ok === false ? 'var(--text-3)' : 'var(--text-3)';
+  };
+  try {
+    const h = await api('/api/health');
+    paintEnv('envComfy', !!h.comfy_ok, h.comfy_ok ? '在线' : '未启动');
+  } catch (e) { paintEnv('envComfy', null, '未知'); }
+  try {
+    const b = await api('/api/video/backends');
+    paintEnv('envTela', !!b.tela?.ready, b.tela?.ready ? '就绪' : '未就绪');
+  } catch (e) { paintEnv('envTela', null, '未知'); }
+  try {
+    const q = await api('/api/gpu/queue');
+    $('envQueue').textContent = `${q.running || 0} 跑 / ${q.pending || 0} 排`;
+  } catch (e) { $('envQueue').textContent = '—'; }
+}
+
+async function createProject() {
+  const slug = prompt('项目标识（只允许字母数字、-、_）', 'project');
+  if (!slug) return;
+  const title = prompt('项目标题', slug) || slug;
+  try {
+    await api('/api/projects', { method: 'POST', body: JSON.stringify({ slug, title }) });
+    S.slug = slug;
+    await boot();
+    toast('项目已创建');
+  } catch (err) { toast(String(err.message || err), true); }
+}
+window.createProject = createProject;
+
+/* hash 直达：#/export/luowang_clip 直接落在某项目的某个模块上。
+   两个用处：排障时不用手点五次导航；把「字幕位置要调」这种活直接发链接给协作者。 */
+function applyHash() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  const mod = MODULES.find((m) => m.key === parts[0]);
+  if (mod) S.module = mod.key;
+  if (parts[1]) S.slug = decodeURIComponent(parts[1]);
+}
+
+window.addEventListener('hashchange', () => {
+  applyHash();
+  renderNav();
+  renderView();
+});
+
+async function boot() {
+  applyHash();
+  S.stageList = await api('/api/stages');
+  await loadProjects();
+  await loadVoices();
+  if (S.slug) await refreshProject();
+  renderNav();
+  renderView();
+  loadEnv();
+  setInterval(loadEnv, 15000);
+}
+
+$('projectSel').onchange = async (e) => {
+  S.slug = e.target.value || null;
+  if (S.slug) history.replaceState(null, '', `#/${S.module}/${encodeURIComponent(S.slug)}`);
+  await refreshProject();
+  renderNav();
+  renderView();
+};
+$('btnRefresh').onclick = async () => {
+  await refreshProject();
+  renderNav();
+  renderView();
+  loadEnv();
+  toast('已刷新');
+};
+
+boot().catch((err) => {
+  $('view').innerHTML = `<div class="card"><div class="empty" style="color:var(--red)">
+    工作台未连上：${esc(String(err.message || err))}</div></div>`;
+});
+</script>
+</body>
+</html>

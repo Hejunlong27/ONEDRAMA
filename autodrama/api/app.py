@@ -369,6 +369,26 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return asdict(entry)
 
+    @app.get("/api/voices/{voice_id}/audio")
+    def voice_audio(voice_id: str) -> FileResponse:
+        """试听音色的样音。
+
+        音色库在 `work/voices/`，不在任何单个项目目录下，所以走不了
+        `/api/projects/{slug}/file` 那套路径白名单。这里改用库自身的
+        `resolve_audio` 解析 —— 只认库里登记过的 voice_id，不接受任意路径，
+        等价于一份白名单。
+        """
+        from autodrama.services.voice_library import VoiceLibraryError
+
+        try:
+            path = _library().resolve_audio(voice_id)
+        except (VoiceLibraryError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        target = Path(path)
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail=f"样音文件缺失: {target.name}")
+        return FileResponse(target, media_type="audio/wav")
+
     @app.delete("/api/voices/{voice_id}")
     def delete_voice(voice_id: str) -> dict[str, str]:
         try:
@@ -493,15 +513,31 @@ def create_app() -> FastAPI:
 
     # ------------------------------------------------------------ 前端
 
-    @app.get("/", response_class=HTMLResponse)
-    def index() -> Any:
-        html = WEB_DIR / "index.html"
+    def _serve_page(name: str) -> Any:
+        html = WEB_DIR / name
         if not html.exists():
             return HTMLResponse(
-                "<h1>ONEDRAMA</h1><p>web/index.html 缺失。检查安装完整性。</p>",
+                f"<h1>ONEDRAMA</h1><p>web/{name} 缺失。检查安装完整性。</p>",
                 status_code=500,
             )
         return HTMLResponse(html.read_text(encoding="utf-8"))
+
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> Any:
+        """新操作端。
+
+        为什么另起 `studio.html` 而不是直接改 `index.html`：
+        新界面在交互上重写了一遍（字幕拖拽、模块化导航），万一有回归，
+        用户还能在 `/classic` 拿到功能齐全的旧版继续干活 —— 这比「新版出问题
+        就只能等修」可靠。
+        """
+        target = "studio.html" if (WEB_DIR / "studio.html").exists() else "index.html"
+        return _serve_page(target)
+
+    @app.get("/classic", response_class=HTMLResponse)
+    def classic() -> Any:
+        """旧版单页工作台，保留作为回退入口。"""
+        return _serve_page("index.html")
 
     @app.exception_handler(NoInstanceAvailable)
     def _no_instance(_request: Any, exc: NoInstanceAvailable) -> JSONResponse:

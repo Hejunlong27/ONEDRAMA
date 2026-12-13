@@ -935,6 +935,52 @@ def _emotion_from_hint(hint: str) -> Any:
     return EmotionSpec(label="calm", intensity=0.5)
 
 
+def _subtitle_style(ctx: StageContext, width: int, height: int) -> dict[str, Any]:
+    """把项目设置里的字幕样式翻译成 `build_ass` 的参数。
+
+    设置项（`settings.subtitle`）：
+
+    | 键 | 含义 | 缺省 |
+    |---|---|---|
+    | `anchor_x` | 水平锚点，0~1 | 0.5（居中） |
+    | `anchor_y` | 垂直锚点，0~1 | 0.6（6:4 分界处） |
+    | `font` | 字体名 | Microsoft YaHei |
+    | `size` | 字号，**1080 宽基准** | 62 |
+
+    字号为什么按 1080 基准存：同一个项目会出 480p / 768p / 1088p 三种尺寸，
+    存绝对像素就得存三份，改一次要改三处。存基准值，渲染时按真实宽等比换算，
+    三种分辨率下字幕的相对大小才一致。
+
+    三档样式（hook / fast）按 `size / 62` 等比跟随，避免主字号改了、
+    强调档还是老大小。
+    """
+    raw = ctx.state.settings.get("subtitle") or {}
+    if not isinstance(raw, dict):
+        return {}
+
+    def _clamp(value: Any, low: float, high: float, default: float) -> float:
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return default
+        return max(low, min(high, num))
+
+    base_size = 62
+    size = int(_clamp(raw.get("size"), 16, 160, base_size))
+    ratio = size / base_size
+
+    style: dict[str, Any] = {
+        "anchor_x": _clamp(raw.get("anchor_x"), 0.0, 1.0, 0.5),
+        # 默认 0.6 = 画面上下按 6:4 分，字幕压在分界线上
+        "anchor_y": _clamp(raw.get("anchor_y"), 0.0, 1.0, 0.6),
+        "font": str(raw.get("font") or "Microsoft YaHei"),
+        "fontsize": size,
+        "hook_fontsize": int(round(80 * ratio)),
+        "fast_fontsize": int(round(68 * ratio)),
+    }
+    return style
+
+
 def _overlay_bgm(
     ctx: "StageContext", video_path: Path, timeline_data: dict[str, Any]
 ) -> dict[str, Any]:
@@ -1094,7 +1140,13 @@ def _stage_render(ctx: StageContext) -> dict[str, Any]:
         for i, seg in enumerate(timeline_data["segments"], start=1)
         if seg.get("text")
     ]
-    report = render_timeline(tl, out, work_dir=ctx.sub("render") / "work", cues=line_cues)
+    report = render_timeline(
+        tl,
+        out,
+        work_dir=ctx.sub("render") / "work",
+        cues=line_cues,
+        subtitle_style=_subtitle_style(ctx, width, height),
+    )
     if not report.ok:
         raise StageError(f"渲染失败于 {report.failed_stage}: {report.error}")
 

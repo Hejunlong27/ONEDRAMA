@@ -73,6 +73,7 @@ def render_timeline(
     reuse_existing_segments: bool = True,
     ffmpeg_bin: str = "ffmpeg",
     cues: list | None = None,
+    subtitle_style: dict | None = None,
 ) -> RenderReport:
     """把时间线渲染成最终 MP4。
 
@@ -200,9 +201,18 @@ def render_timeline(
         final_cues = list(cues) if cues is not None else build_cues(timeline)
         if final_cues:
             report.subtitle_srt = write_srt(final_cues, work / f"{out.stem}.srt")
+            # 字幕样式全部由调用方给（字体 / 字号 / 锚点）。这里不设默认值：
+            # 默认值写死在两处就会打架，前端改一处、渲染用另一处。
+            style_kwargs: dict = {
+                "width": profile.width,
+                "height": profile.height,
+            }
+            if subtitle_style:
+                style_kwargs.update(
+                    {k: v for k, v in subtitle_style.items() if v is not None}
+                )
             report.subtitle_ass = write_ass(
-                final_cues, work / f"{out.stem}.ass",
-                width=profile.width, height=profile.height,
+                final_cues, work / f"{out.stem}.ass", **style_kwargs
             )
             if burn_subtitles:
                 ass_path = report.subtitle_ass

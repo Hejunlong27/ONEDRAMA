@@ -166,9 +166,9 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font},{fontsize},&H00F2F2F2,&H000000FF,&H00141414,&H90000000,-1,0,0,0,100,100,0,0,1,{outline},1.5,2,{margin_l},{margin_r},{margin_v},1
-Style: Fast,{font},{fast_fontsize},&H00FFFFFF,&H000000FF,&H00141414,&H90000000,-1,0,0,0,100,100,0.8,0,1,{fast_outline},2.0,2,{margin_l},{margin_r},{margin_v},1
-Style: Hook,{font},{hook_fontsize},&H0028C8FF,&H000000FF,&H00101010,&H90000000,-1,0,0,0,100,100,1.4,0,1,{hook_outline},2.6,2,{margin_l},{margin_r},{margin_v},1
+Style: Default,{font},{fontsize},&H00F2F2F2,&H000000FF,&H00141414,&H90000000,-1,0,0,0,100,100,0,0,1,{outline},1.5,{alignment},{margin_l},{margin_r},{margin_v},1
+Style: Fast,{font},{fast_fontsize},&H00FFFFFF,&H000000FF,&H00141414,&H90000000,-1,0,0,0,100,100,0.8,0,1,{fast_outline},2.0,{alignment},{margin_l},{margin_r},{margin_v},1
+Style: Hook,{font},{hook_fontsize},&H0028C8FF,&H000000FF,&H00101010,&H90000000,-1,0,0,0,100,100,1.4,0,1,{hook_outline},2.6,{alignment},{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -234,6 +234,8 @@ def build_ass(
     hook_outline: int = 5,
     fast_outline: int = 4,
     margin_v: int = 90,
+    anchor_x: float | None = None,
+    anchor_y: float | None = None,
 ) -> str:
     """生成可烧录的 ASS 字幕（三档样式）。
 
@@ -272,6 +274,7 @@ def build_ass(
         hook_outline=hook_outline,
         fast_outline=fast_outline,
         margin_l=margin_lr, margin_r=margin_lr, margin_v=margin_v,
+        alignment=5 if (anchor_x is not None or anchor_y is not None) else 2,
     )
     # 可用宽度 = 画面宽 - 两侧边距；中文字宽约等于字号，据此算每行字数
     usable = max(1, (width or 1920) - 2 * margin_lr)
@@ -281,9 +284,16 @@ def build_ass(
         size_for_wrap = {"hook": hook_fontsize, "fast": fast_fontsize}.get(style, fontsize)
         max_chars = max(6, int(usable / max(1, size_for_wrap)))
         text = _wrap_cjk(cue.text.replace("\n", "\\N"), max_chars)
+        # 自由定位：`\an5` 把锚点设在文字正中，`\pos` 把它钉到归一化坐标。
+        # 用 pos 而不是 MarginV —— MarginV 只能改「距底多远」，做不了拖拽。
+        pos = ""
+        if anchor_x is not None or anchor_y is not None:
+            cx = int(round((width or 1920) * (0.5 if anchor_x is None else anchor_x)))
+            cy = int(round((height or 1080) * (0.6 if anchor_y is None else anchor_y)))
+            pos = f"\\an5\\pos({cx},{cy})"
         lines.append(
             f"Dialogue: 0,{format_ass_time(cue.start)},{format_ass_time(cue.end)},"
-            f"{_STYLE_LABELS[style]},,0,0,0,,{_STYLE_FX[style]}{text}"
+            f"{_STYLE_LABELS[style]},,0,0,0,,{pos}{_STYLE_FX[style]}{text}"
         )
     return header + "\n".join(lines) + "\n"
 
