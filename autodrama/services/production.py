@@ -380,6 +380,30 @@ def _stage_cast(ctx: StageContext) -> dict[str, Any]:
     cast = build_cast(text, bible)
     attach_shots(cast.lines, story.get("shots") or [])
 
+    # 规则引擎精确率 75%、召回 50%；按场景整段喂 LLM 实测 100%（《罗网》16/16）。
+    # LLM 不可用（未配置/额度耗尽/网络）时静默保留规则结果 —— 归属不够准可以人工改，
+    # 整条流水线不能因为外部服务挂了停摆。
+    if ctx.options.get("llm_attribution", True):
+        try:
+            import os as _os
+
+            from autodrama.providers.llm.client import LLMClient
+            from autodrama.services.cast_llm import attribute_by_scenes
+
+            api_key = _os.environ.get("LLM_API_KEY", "")
+            if api_key:
+                llm = LLMClient(
+                    base_url=_os.environ.get("LLM_BASE_URL", ""),
+                    api_key=api_key,
+                    model=_os.environ.get("LLM_MODEL", "qwen-plus"),
+                    max_retries=2,
+                )
+                result = attribute_by_scenes(text, cast, llm, progress=ctx.progress)
+                if result.failed:
+                    ctx.progress(0, f"LLM 归属部分失败 {result.failed} 批，保留规则结果")
+        except Exception as exc:  # noqa: BLE001 - 降级不阻断
+            ctx.progress(0, f"LLM 归属跳过（{type(exc).__name__}），使用规则结果")
+
     # 重跑 cast 时保留已绑定的音色 —— 否则每次重抽台词都要重新设计 5 条音色，
     # 白花 5 分钟 GPU，而且新音色和之前听过的又不一样。
     old_path = ctx.dir / "cast" / "cast.json"

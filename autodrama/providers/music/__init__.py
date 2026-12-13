@@ -1,12 +1,17 @@
-"""音乐生成能力出口。"""
+"""音乐生成能力出口（统一走 ComfyUI）。"""
 
-from autodrama.providers.music.yue2_mcp import (
-    BgmRequest,
-    MCP_PROTOCOL,
-    SongJob,
-    YuE2Client,
-    YuE2Error,
-    YuE2Offline,
+from autodrama.providers.music.comfy_music import (
+    AUDIO_EXTENSIONS,
+    MUSIC_WORKFLOW_DIR,
+    BgmResult,
+    ComfyMusicProvider,
+    MusicError,
 )
 
-__all__ = ["BgmRequest", "MCP_PROTOCOL", "SongJob", "YuE2Client", "YuE2Error", "YuE2Offline"]
+__all__ = [
+    "AUDIO_EXTENSIONS",
+    "MUSIC_WORKFLOW_DIR",
+    "BgmResult",
+    "ComfyMusicProvider",
+    "MusicError",
+]

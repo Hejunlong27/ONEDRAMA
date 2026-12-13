@@ -18,6 +18,7 @@ instances:
     capabilities:
       - image
       - video
+      - music          # BGM 走 ComfyUI 的 YuE2 节点，与出图共用同一实例池
     max_concurrent: 1
     priority: 10
     enabled: true

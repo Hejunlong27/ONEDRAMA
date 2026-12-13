@@ -1,0 +1,7 @@
+{
+  "prompt": { "node_id": "2", "field": "style" },
+  "seed": { "node_id": "2", "field": "seed" },
+  "duration": { "node_id": "2", "field": "max_duration" },
+  "output_nodes": ["7"],
+  "required_models": ["yue2_3b_int8_convrot.safetensors"]
+}

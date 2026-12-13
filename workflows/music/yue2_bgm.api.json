@@ -1,0 +1,74 @@
+{
+  "1": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "yue2_3b_int8_convrot.safetensors"
+    },
+    "_meta": { "title": "YuE2 3B (int8, 自带 VAE)" }
+  },
+  "2": {
+    "class_type": "YuE2GenerateMusic",
+    "inputs": {
+      "clip": ["1", 1],
+      "style": "dark cinematic underscore, D minor, sustained low drone, sparse felt piano, no melody line, no drums, instrumental, no vocals, 64 BPM",
+      "lyrics": "",
+      "abc": "",
+      "seed": 0,
+      "mode": "full",
+      "max_duration": 60.0,
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 100,
+      "repetition_penalty": 1.2,
+      "cfg_scale": 1.0
+    },
+    "_meta": { "title": "YuE2 Generate Music（style 注入点）" }
+  },
+  "3": {
+    "class_type": "EmptyYuE2LatentAudio",
+    "inputs": {
+      "seconds": ["2", 1],
+      "batch_size": 1
+    },
+    "_meta": { "title": "Latent 时长跟随生成秒数" }
+  },
+  "4": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": ["2", 0]
+    },
+    "_meta": { "title": "CFG=1，负向条件置零即可" }
+  },
+  "5": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["1", 0],
+      "positive": ["2", 0],
+      "negative": ["4", 0],
+      "latent_image": ["3", 0],
+      "seed": 42,
+      "steps": 32,
+      "cfg": 1.0,
+      "sampler_name": "dpm_2",
+      "scheduler": "sgm_uniform",
+      "denoise": 1.0
+    },
+    "_meta": { "title": "采样（参数与官方蓝图一致）" }
+  },
+  "6": {
+    "class_type": "VAEDecodeAudio",
+    "inputs": {
+      "samples": ["5", 0],
+      "vae": ["1", 2]
+    },
+    "_meta": { "title": "音频解码 48kHz" }
+  },
+  "7": {
+    "class_type": "SaveAudio",
+    "inputs": {
+      "audio": ["6", 0],
+      "filename_prefix": "onedrama/bgm"
+    },
+    "_meta": { "title": "落盘" }
+  }
+}
