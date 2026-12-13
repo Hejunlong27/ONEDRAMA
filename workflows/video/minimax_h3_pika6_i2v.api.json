@@ -252,7 +252,7 @@
   "163": {
     "class_type": "INTConstant",
     "inputs": {
-      "value": 6
+      "value": 4
     },
     "_meta": {
       "title": "INTConstant"
@@ -270,8 +270,8 @@
   "115": {
     "class_type": "ResolutionSelector",
     "inputs": {
-      "aspect_ratio": "16:9 (Widescreen)",
-      "megapixels": 0.8,
+      "aspect_ratio": "9:16 (Portrait Widescreen)",
+      "megapixels": 0.4,
       "multiple": 32
     },
     "_meta": {
@@ -285,8 +285,8 @@
         "153",
         0
       ],
-      "lora_name": "H3_speed_slider_1.1.safetensors",
-      "strength_model": 1.0000000000000002
+      "lora_name": "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
+      "strength_model": 1.0
     },
     "_meta": {
       "title": "lora only"
