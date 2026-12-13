@@ -1,0 +1,35 @@
+{
+  "prompt": {
+    "node_id": "25",
+    "field": "value"
+  },
+  "negative_prompt": {
+    "node_id": "36",
+    "field": "text"
+  },
+  "seed": {
+    "node_id": "31",
+    "field": "seed"
+  },
+  "steps": {
+    "node_id": "31",
+    "field": "steps"
+  },
+  "megapixels": {
+    "node_id": "19",
+    "field": "megapixels"
+  },
+  "aspect": {
+    "node_id": "19",
+    "field": "aspect_ratio"
+  },
+  "output_nodes": [
+    "45"
+  ],
+  "required_models": [
+    "moss_image_sft_int8_convrot.safetensors",
+    "qwen3.5_9b_w4a8_gptq.safetensors",
+    "flux2-vae.safetensors",
+    "MOSS-Image-SFT-8steps-DMD_latest.safetensors"
+  ]
+}

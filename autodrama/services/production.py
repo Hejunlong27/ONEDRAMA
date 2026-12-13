@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import json
 import os
 import time
@@ -654,6 +655,22 @@ def _stage_videos(ctx: StageContext) -> dict[str, Any]:
         "tela:onedrama" if backend == "tela" else "minimax_h3"
     )
 
+    # 有实测时间轴时，镜头时长以**台词实测时长**为准，而不是分镜里的目标值。
+    # 理由：TTS 实际时长和预估能差 30%（实测同一句 3.2 字/秒 vs 预估 3 秒），
+    # 按目标值生成视频，到 render 阶段就得截断或冻结画面去凑音频 ——
+    # 那是补救，不如一开始就按实测长度生成。
+    try:
+        measured_timeline = ctx.read_json("audio/timeline.json")
+        measured_shot_seconds: dict[str, float] = {}
+        for seg in measured_timeline.get("segments", []):
+            sid = str(seg.get("shot_id") or "")
+            if sid:
+                measured_shot_seconds[sid] = measured_shot_seconds.get(sid, 0.0) + float(
+                    seg.get("duration_seconds") or 0.0
+                )
+    except StageError:
+        measured_shot_seconds = {}
+
     done = 0
     missing_first_frame: list[str] = []
     shots = story.get("shots", [])
@@ -671,12 +688,23 @@ def _stage_videos(ctx: StageContext) -> dict[str, Any]:
 
         request = VideoRequest(
             shot_id=shot["shot_id"],
-            prompt=shot.get("video_prompt") or shot.get("visual_content") or "",
+            # 三级回退：视频专用提示词 → 视觉描述 → 出图提示词。
+            # 只有 image_prompt 的分镜（本项目的常态）必须能跑，
+            # 否则 videos 阶段会因为空 prompt 直接拒绝提交。
+            prompt=(
+                shot.get("video_prompt")
+                or shot.get("visual_content")
+                or shot.get("image_prompt")
+                or ""
+            ),
             output_path=target,
             workflow_name=workflow,
             first_frame=first_frame if first_frame.exists() else None,
             seed=shot.get("seed"),
-            duration_seconds=shot.get("duration_target_seconds"),
+            duration_seconds=(
+                measured_shot_seconds.get(shot["shot_id"])
+                or shot.get("duration_target_seconds")
+            ),
             width=vw,
             height=vh,
             fps=fps,
@@ -701,6 +729,7 @@ def _stage_videos(ctx: StageContext) -> dict[str, Any]:
     summary: dict[str, Any] = {
         "videos": done,
         "backend": backend,
+        "durations_from": "audio/timeline.json" if measured_shot_seconds else "story.json 目标值",
         "workflow": workflow,
         "size": size,
         "fps": fps,
@@ -818,7 +847,12 @@ def _stage_tts(ctx: StageContext) -> dict[str, Any]:
 
         result = gpu_queue().run(
             lambda: provider.synthesize(
-                request=_tts_request(seg["text"], str(ref), emotion),
+                request=_tts_request(
+                    seg["text"],
+                    str(ref),
+                    emotion,
+                    speed=float(ctx.options.get("tts_speed") or 1.0),
+                ),
                 output_path=out,
             ),
             kind=TaskKind.TTS,
@@ -855,10 +889,18 @@ def _stage_tts(ctx: StageContext) -> dict[str, Any]:
     return {"segments": len(timeline), "total_seconds": round(cursor, 3)}
 
 
-def _tts_request(text: str, voice_id: str, emotion: Any) -> Any:
+def _tts_request(text: str, voice_id: str, emotion: Any, speed: float = 1.0) -> Any:
+    """构造 TTS 请求。
+
+    `speed` 之所以可调：实测同一个音色配不同文本，语速会差到 3 倍 ——
+    「飞机落地，不过三个小时。」10 字用了 6.34 s（1.6 字/秒），而
+    「你知道地址的。」6 字只用 1.15 s（5.2 字/秒）。前者是「阴冷旁白」
+    这条音色被设计成「语速偏慢」后的结果，念长句会明显拖沓。
+    逐句很难自动判断，所以留一个整片级的旋钮，由使用者按听感调。
+    """
     from autodrama.providers.tts.base import TTSRequest
 
-    return TTSRequest(text=text, voice_id=voice_id, emotion=emotion, speed=1.0)
+    return TTSRequest(text=text, voice_id=voice_id, emotion=emotion, speed=speed)
 
 
 #: 中文情绪描述 → IndexTTS 8 维标签。
@@ -891,6 +933,87 @@ def _emotion_from_hint(hint: str) -> Any:
             # 每条白跑一趟超时。只走 8 维向量。
             return EmotionSpec(label=label, intensity=0.7)
     return EmotionSpec(label="calm", intensity=0.5)
+
+
+def _overlay_bgm(
+    ctx: "StageContext", video_path: Path, timeline_data: dict[str, Any]
+) -> dict[str, Any]:
+    """把 BGM 叠到已渲染的成片上（人声保留、BGM 做 sidechain ducking）。
+
+    ## 为什么放在 render 之后而不是之前
+
+    `render_timeline` 负责「画面 + 人声 + 字幕」的精确对齐（按句级实测时间戳）。
+    再往里塞 BGM 会污染那套时间逻辑。BGM 只依赖成片总时长，后叠最干净：
+    提取成片音轨 → 混 BGM → 把混音轨封回视频（`-c:v copy`，不重编码画面）。
+
+    ## 失败一律降级，不阻断
+
+    BGM 是增强项不是必需项。曲库为空、ffmpeg 失败、盘满 —— 都只记进返回值，
+    成片照样保留纯人声版本。把「没有配乐」当成渲染失败，会让整条流水线
+    因为一个可选素材而停摆。
+    """
+    from autodrama.services import audio_mixer
+
+    enabled = ctx.options.get("bgm")
+    if enabled is False or str(enabled).lower() in ("0", "off", "false"):
+        return {"enabled": False, "reason": "options.bgm 关闭"}
+
+    library = ctx.zone.work_root / "bgm_library"
+    if not library.exists():
+        return {"enabled": False, "reason": f"曲库目录不存在: {library}"}
+
+    total = float(timeline_data.get("total_seconds") or 0)
+    if total <= 0:
+        return {"enabled": False, "reason": "timeline 总时长为 0"}
+
+    work = ctx.sub("render") / "bgm_work"
+    work.mkdir(parents=True, exist_ok=True)
+
+    try:
+        segments = audio_mixer.plan_segments(timeline_data)
+        if not segments:
+            return {"enabled": False, "reason": "段落表为空"}
+        for seg in segments:
+            track, why = audio_mixer.pick_track(seg.mood, library, min_duration=seg.duration)
+            if not track:
+                return {"enabled": False, "reason": f"曲库无可用曲目（{why}）"}
+            seg.track = track
+
+        bgm_path = audio_mixer.concat_bgm(segments, total, work)
+
+        # 从成片里取音轨当「人声」输入：此时它已经是完整对白轨
+        voice = work / "voice_from_final.m4a"
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(video_path), "-vn", "-c:a", "aac", "-b:a", "192k", str(voice)],
+            check=True, capture_output=True, timeout=300,
+        )
+
+        mixed = work / "mixed.m4a"
+        audio_mixer.mix_tracks(voice, bgm_path, mixed, total_seconds=total)
+
+        final = work.parent / "final_with_bgm.mp4"
+        subprocess.run(
+            [
+                "ffmpeg", "-y",
+                "-i", str(video_path),
+                "-i", str(mixed),
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                "-shortest", str(final),
+            ],
+            check=True, capture_output=True, timeout=600,
+        )
+        # 原地替换，下游只认 final.mp4 这个名字
+        final.replace(video_path)
+
+        return {
+            "enabled": True,
+            "output": str(video_path),
+            "segments": [{"mood": seg.mood, "start": seg.start, "end": seg.end} for seg in segments],
+            "loudness": audio_mixer.measure_loudness(video_path),
+        }
+    except Exception as exc:  # noqa: BLE001 - BGM 是增强项，失败不该让成片作废
+        return {"enabled": False, "reason": f"{type(exc).__name__}: {exc}"}
 
 
 def _stage_render(ctx: StageContext) -> dict[str, Any]:
@@ -974,9 +1097,12 @@ def _stage_render(ctx: StageContext) -> dict[str, Any]:
     report = render_timeline(tl, out, work_dir=ctx.sub("render") / "work", cues=line_cues)
     if not report.ok:
         raise StageError(f"渲染失败于 {report.failed_stage}: {report.error}")
+
+    bgm_info = _overlay_bgm(ctx, out, timeline_data)
     ctx.progress(100, f"{report.subtitle_count} 条字幕")
     return {
-        "output": str(report.output_path),
+        "output": str(bgm_info.get("output") or report.output_path),
+        "bgm": bgm_info,
         "subtitles": report.subtitle_count,
         "duration_seconds": round(tl.total_duration, 3),
         "segments_rendered": report.segments_rendered,

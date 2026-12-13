@@ -161,7 +161,7 @@ ASS_HEADER = """[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}
 PlayResY: {height}
-WrapStyle: 2
+WrapStyle: 0
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
@@ -187,6 +187,40 @@ _STYLE_FX: dict[str, str] = {
 }
 
 
+def _wrap_cjk(text: str, max_chars: int) -> str:
+    """按字数给中文长句手动断行。
+
+    ## 为什么必须手动断
+
+    ASS 的 `WrapStyle` 只对**有空格分词**的文本生效。中文没有空格，
+    libass 会把整串汉字当成一个「词」，于是 24 个字的长句在 480px 宽的
+    画面上横向溢出、两头被裁 —— 实测就是这样（WrapStyle 0/2 都一样）。
+
+    断行优先落在标点后（。，、；：？！），没有标点再硬切，
+    这样读起来不会把词劈开。
+    """
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+
+    breakables = "。，、；：？！…—,.;:?!"
+    lines: list[str] = []
+    rest = text
+    while len(rest) > max_chars:
+        window = rest[:max_chars]
+        cut = -1
+        for i in range(len(window) - 1, max(0, max_chars // 3), -1):
+            if window[i] in breakables:
+                cut = i + 1  # 标点留在上一行
+                break
+        if cut <= 0:
+            cut = max_chars
+        lines.append(rest[:cut])
+        rest = rest[cut:]
+    if rest:
+        lines.append(rest)
+    return "\\N".join(lines)
+
+
 def build_ass(
     cues: list[SubtitleCue],
     *,
@@ -203,7 +237,11 @@ def build_ass(
 ) -> str:
     """生成可烧录的 ASS 字幕（三档样式）。
 
-    字号与边距按 1080p 基准设定；换分辨率时应同步调整，否则字幕会过大或过小。
+    字号与边距都按 **1080 宽基准**设定，换分辨率时自动等比缩放。
+
+    ★ 这条不是可选优化：实测 480×864 的竖屏成片里，1080 基准的 62px
+      字幕会横向溢出画面被裁掉两头（`机落地，不过三个小时` 只剩半句）。
+      ASS 的 PlayResX/Y 会跟着视频尺寸走，但字号不会自己缩 —— 必须算。
 
     ★ 三档样式是"视觉重音"的落点：
         Hook     80px 金黄 + 弹一下   —— 开场钩子、爆点
@@ -212,6 +250,19 @@ def build_ass(
 
     字幕整体比常规视频大一号（62 而非 46–50）—— 短视频多在小屏上看。
     """
+    # 等比缩放：以 1080 宽为 1.0。放大方向不处理（超过 1080 保持原值，
+    # 因为再大就真的会溢出，而不是"太小看不清"）。
+    scale = min(1.0, (width or 1080) / 1080.0)
+    if scale < 1.0:
+        fontsize = max(14, round(fontsize * scale))
+        hook_fontsize = max(16, round(hook_fontsize * scale))
+        fast_fontsize = max(15, round(fast_fontsize * scale))
+        outline = max(2, round(outline * scale))
+        hook_outline = max(2, round(hook_outline * scale))
+        fast_outline = max(2, round(fast_outline * scale))
+        margin_v = max(24, round(margin_v * scale))
+    margin_lr = max(16, round(60 * scale))
+
     header = ASS_HEADER.format(
         width=width, height=height, font=font,
         fontsize=fontsize,
@@ -220,12 +271,16 @@ def build_ass(
         outline=outline,
         hook_outline=hook_outline,
         fast_outline=fast_outline,
-        margin_l=60, margin_r=60, margin_v=margin_v,
+        margin_l=margin_lr, margin_r=margin_lr, margin_v=margin_v,
     )
+    # 可用宽度 = 画面宽 - 两侧边距；中文字宽约等于字号，据此算每行字数
+    usable = max(1, (width or 1920) - 2 * margin_lr)
     lines = []
     for cue in cues:
         style = cue.style if cue.style in _STYLE_LABELS else ""
-        text = cue.text.replace("\n", "\\N")
+        size_for_wrap = {"hook": hook_fontsize, "fast": fast_fontsize}.get(style, fontsize)
+        max_chars = max(6, int(usable / max(1, size_for_wrap)))
+        text = _wrap_cjk(cue.text.replace("\n", "\\N"), max_chars)
         lines.append(
             f"Dialogue: 0,{format_ass_time(cue.start)},{format_ass_time(cue.end)},"
             f"{_STYLE_LABELS[style]},,0,0,0,,{_STYLE_FX[style]}{text}"

@@ -1,0 +1,216 @@
+{
+  "28": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_sft_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "UNETLoader"
+    }
+  },
+  "29": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "30",
+        0
+      ],
+      "text": [
+        "25",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "CLIPTextEncode"
+    }
+  },
+  "32": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    },
+    "_meta": {
+      "title": "VAELoader"
+    }
+  },
+  "35": {
+    "class_type": "EmptyFlux2LatentImage",
+    "inputs": {
+      "width": [
+        "19",
+        0
+      ],
+      "height": [
+        "19",
+        1
+      ],
+      "batch_size": 1
+    },
+    "_meta": {
+      "title": "EmptyFlux2LatentImage"
+    }
+  },
+  "36": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "30",
+        0
+      ],
+      "text": "worst quality, bad anatomy, watermark, jpeg artifact"
+    },
+    "_meta": {
+      "title": "CLIPTextEncode"
+    }
+  },
+  "37": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "31",
+        0
+      ],
+      "vae": [
+        "32",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "VAEDecode"
+    }
+  },
+  "38": {
+    "class_type": "SkipLayerGuidanceDiTSimple",
+    "inputs": {
+      "model": [
+        "47",
+        0
+      ],
+      "double_layers": "",
+      "single_layers": "22",
+      "start_percent": 0,
+      "end_percent": 0.5
+    },
+    "_meta": {
+      "title": "SkipLayerGuidanceDiTSimple"
+    }
+  },
+  "40": {
+    "class_type": "ComfySwitchNode",
+    "inputs": {
+      "on_false": [
+        "47",
+        0
+      ],
+      "on_true": [
+        "38",
+        0
+      ],
+      "switch": [
+        "41",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "ComfySwitchNode"
+    }
+  },
+  "41": {
+    "class_type": "PrimitiveBoolean",
+    "inputs": {
+      "value": true
+    },
+    "_meta": {
+      "title": "PrimitiveBoolean"
+    }
+  },
+  "45": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "37",
+        0
+      ],
+      "filename_prefix": "moss_image_t2i"
+    },
+    "_meta": {
+      "title": "SaveImage"
+    }
+  },
+  "31": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "40",
+        0
+      ],
+      "positive": [
+        "29",
+        0
+      ],
+      "negative": [
+        "36",
+        0
+      ],
+      "latent_image": [
+        "35",
+        0
+      ],
+      "seed": 0,
+      "steps": 8,
+      "cfg": 3.0,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "denoise": 1.0
+    },
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "25": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": "[Subject]: Photorealistic woman Seraphina Lin, early twenties, long straight silver-lavender hair with realistic fine strands and flyaways, soft wispy bangs with side locks framing her cheeks, expressive violet-blue eyes with natural iris detail and a tiny dark star-shaped mark below her left eye, natural skin pores and subtle blush, and a poised, alluring expression.\n[Effect Layer]: Soft morning mist drifting past glass panes, fine dew droplets on foliage, and subtle golden sunlight catching loose hair strands.\n[Pose & Action]: Seated sideways on a weathered stone bench inside a glass conservatory, right hand gripping the stone edge for grounded support while left fingertips lightly brush her collarbone and slipping strap.\n[Style]: Photorealistic editorial photography, natural 35mm film grain, authentic skin texture with fine pores, crisp fabric weave, warm-cool color balance, and clean negative space.\n[Camera]: Medium three-quarter portrait from slightly below eye level, balancing intimate presence with conservatory depth.\n[Lens]: 50mm f/1.8 full-frame prime lens, sharp focus on her violet-blue eyes and collarbone with smooth front-to-back depth-of-field falloff.\n[Depth & Framing]: Foreground out-of-focus fern fronds near the lower edge; sharp midground focus on Seraphina's face, expression, and off-shoulder neckline; background softly blurred into glass arches, stone steps, and misty trees.\n[Character & Expression]: Calm, captivating sideways gaze toward the camera, natural lip texture, relaxed shoulders, and balanced spinal posture.\n[Outfit & Props]: Off-shoulder blush-ivory silk blouse with a draped cowl neckline, tailored dark charcoal trousers, sheer dark hosiery, and a slender silver chain necklace.\n[Setting & Environment]: Glass-and-stone conservatory at early morning with climbing vines, low stone seating, and misty garden grounds beyond.\n[Lighting & Details]: Pale morning rose-gold sunlight filtering through glass against cool slate-blue ambient shadows, with realistic silk sheen and natural shadow transitions."
+    },
+    "_meta": {
+      "title": "Text (User Prompt)"
+    }
+  },
+  "30": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+      "type": "moss_image",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "CLIPLoader"
+    }
+  },
+  "19": {
+    "class_type": "ResolutionSelector",
+    "inputs": {
+      "aspect_ratio": "9:16 (Portrait Widescreen)",
+      "megapixels": 2.2,
+      "multiple": 16
+    },
+    "_meta": {
+      "title": "ResolutionSelector"
+    }
+  },
+  "47": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "28",
+        0
+      ],
+      "lora_name": "MOSS-Image-SFT-8steps-DMD_latest.safetensors",
+      "strength_model": 1
+    },
+    "_meta": {
+      "title": "LoraLoaderModelOnly"
+    }
+  }
+}
