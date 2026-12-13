@@ -25,15 +25,32 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+#: 平台判断只在这里做一次。下面所有默认值都按「Linux 部署优先」给 posix 值，
+#: Windows 保留历史默认 —— 换机器只改环境变量，代码不分支。
+_IS_WINDOWS = os.name == "nt"
+
+
+def _default(env: str, *, win: str, posix: str) -> Path:
+    """环境变量优先；没设就按平台给默认。"""
+    value = os.environ.get(env)
+    if value:
+        return Path(value)
+    return Path(win if _IS_WINDOWS else posix)
+
+
 #: TTS 依赖组件（wetext 包 + index-tts 代码副本 + 参考音频）。
 #: ⚠️ **必须是纯 ASCII 路径** —— 见模块头部第 2 条。
-AUX_DIR = Path(os.environ.get("IDX_AUX", "D:/ai-drama-aux"))
+AUX_DIR = _default("IDX_AUX", win="D:/ai-drama-aux", posix="/opt/onedrama/aux")
 
 #: 所有成片与产物的根目录。
-OUTPUT_ROOT = Path(os.environ.get("IDX_OUTPUT", "D:/项目资料/ai解说漫/output"))
+OUTPUT_ROOT = _default(
+    "IDX_OUTPUT", win="D:/项目资料/ai解说漫/output", posix="/data/onedrama/output"
+)
 
 #: IndexTTS 权重目录（直接指真实路径，不再走 junction）
-WEIGHTS_DIR = Path(os.environ.get("IDX_WEIGHTS", "D:/整合包/INDEXTTS-2.5"))
+WEIGHTS_DIR = _default(
+    "IDX_WEIGHTS", win="D:/整合包/INDEXTTS-2.5", posix="/data/models/indextts-2.5"
+)
 
 #: 默认旁白音色参考音频
 REF_AUDIO = AUX_DIR / "ref4.wav"

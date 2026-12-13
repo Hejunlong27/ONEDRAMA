@@ -317,13 +317,25 @@ class StoryPipeline:
 
     # ------------------------------------------------------------------ S1 结构分析
 
-    def stage1_analyze(self, source_text: str, *, max_chars: int = 14000) -> dict:
+    def stage1_analyze(
+        self, source_text: str, *, max_chars: int = 14000, context: str = ""
+    ) -> dict:
+        """分析本卷文本，产出角色 / 地点 / 节拍。
+
+        `context` 是**上一卷的结尾**（分卷分析时传）。它只做衔接用：
+        让模型知道「这个人是刚才那个」「他刚才在往哪走」，而不是把上一卷重读一遍。
+        所以它单独成块、明确标注「仅供衔接」，不混进参考文本 ——
+        混进去会让模型把上一卷的节拍也当成本卷内容，生成重复场景。
+        """
+        user = f"=== 参考文本 ===\n{source_text[:max_chars]}\n=== 结束 ==="
+        if context:
+            user = (
+                "=== 前情提要（上一卷结尾，仅供衔接人物与情节，不要重复生成这段）===\n"
+                f"{context}\n=== 结束 ===\n\n{user}"
+            )
         messages = [
             {"role": "system", "content": _ANALYZE_SYS},
-            {
-                "role": "user",
-                "content": f"=== 参考文本 ===\n{source_text[:max_chars]}\n=== 结束 ===",
-            },
+            {"role": "user", "content": user},
         ]
         data, resp = self.llm.chat_json(messages, temperature=0.2, max_tokens=4000)
         if not isinstance(data, dict):
@@ -500,6 +512,7 @@ class StoryPipeline:
         default_shot_duration: float = 4.0,
         on_chapter_error: str = "raise",
         embed_style: bool = False,
+        context: str = "",
     ) -> StoryPackage:
         """跑完整条流水线。
 
@@ -513,7 +526,7 @@ class StoryPipeline:
                 把画风烧进 story.json，换一次画风就得重跑 analyze。留空则出图阶段
                 拿 `settings.style` 现拼，改设置即可生效。
         """
-        analysis = self.stage1_analyze(source_text)
+        analysis = self.stage1_analyze(source_text, context=context)
         adapted = self.stage2_adapt(analysis)
         chapter_plans = self.stage3_chapters(adapted, n_chapters=n_chapters)
 

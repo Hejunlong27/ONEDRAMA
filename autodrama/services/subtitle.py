@@ -9,6 +9,9 @@
 
 from __future__ import annotations
 
+import os
+from functools import lru_cache
+
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -191,6 +194,82 @@ _STYLE_FX: dict[str, str] = {
 }
 
 
+#: 中文字体候选（按优先级）。顺序原则：Linux 常见的开源字体在前，
+#: Windows 内置字体在后 —— 两边的「先命中」都是本机真实存在的那个。
+_FONT_CANDIDATES: tuple[str, ...] = (
+    "Noto Sans CJK SC",
+    "Noto Sans SC",
+    "Source Han Sans SC",
+    "WenQuanYi Zen Hei",
+    "Microsoft YaHei",
+    "SimHei",
+    "PingFang SC",
+)
+
+
+def _system_fonts() -> set[str] | None:
+    """列出系统已安装的字体族。拿不到就返回 None（表示「不知道」）。
+
+    ## 为什么必须探测
+
+    ASS 里写的是字体**族名**，libass 找不到就回退到默认字体 —— 在 Linux 上
+    通常回退到不含汉字的字体，中文会变成一排方框。而 Windows 上写着
+    "Microsoft YaHei" 一切正常，所以这个坑只会在部署到 Linux 时才炸，
+    偏偏那时候已经在跑长任务了。
+
+    ## 为什么用 fc-list 而不是硬编码判断
+
+    `fc-list` 是 fontconfig 的标准工具，Linux 基本都有；Windows 上如果装了
+    fontconfig 也能用。拿不到就返回 None，**不猜** —— 猜错会把 Windows 上
+    正常的中文字幕改成方框，比不改更糟。
+    """
+    import shutil
+    import subprocess
+
+    exe = shutil.which("fc-list")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run(
+            [exe, ":", "family"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            encoding="utf-8",
+            errors="ignore",
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    families: set[str] = set()
+    for line in (out.stdout or "").splitlines():
+        for name in line.split(","):
+            name = name.strip()
+            if name:
+                families.add(name)
+    return families or None
+
+
+@lru_cache(maxsize=1)
+def default_font() -> str:
+    """选一个本机真有、且含汉字的字体族名。
+
+    优先级：`ONEDRAMA_FONT` 环境变量 > 候选列表里第一个已安装的 > "Microsoft YaHei"。
+    最后那个兜底是给「探测不出系统字体」的环境用的（Windows 默认有雅黑），
+    保持历史行为，不让老机器的成片突然变样。
+    """
+    override = os.environ.get("ONEDRAMA_FONT", "").strip()
+    if override:
+        return override
+    installed = _system_fonts()
+    if installed:
+        for candidate in _FONT_CANDIDATES:
+            if candidate in installed:
+                return candidate
+    return "Microsoft YaHei"
+
+
 def _wrap_cjk(text: str, max_chars: int) -> str:
     """按字数给中文长句手动断行。
 
@@ -230,7 +309,7 @@ def build_ass(
     *,
     width: int = 1920,
     height: int = 1080,
-    font: str = "Microsoft YaHei",
+    font: str = "",
     fontsize: int = 62,
     hook_fontsize: int = 80,
     fast_fontsize: int = 68,
@@ -269,6 +348,8 @@ def build_ass(
         margin_v = max(24, round(margin_v * scale))
     margin_lr = max(16, round(60 * scale))
 
+    # 空字体 = 让系统自己挑。硬编码 "Microsoft YaHei" 在 Linux 上会渲染成方框。
+    font = font or default_font()
     header = ASS_HEADER.format(
         width=width, height=height, font=font,
         fontsize=fontsize,

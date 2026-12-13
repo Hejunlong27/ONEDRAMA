@@ -62,18 +62,31 @@ __all__ = [
 ]
 
 
-#: 本机实测得到的默认值。换机器或换模型时必须改这里，不要在调用点硬编。
+#: 本机实测得到的默认值。换机器或换模型时**改环境变量**，不要在调用点硬编。
+#:
+#: 平台差异：Windows 上 tela 是 `bin/tela.exe`，Linux 是 `bin/tela`。
+#: 默认值按平台给，env 优先 —— 部署到别的机器只改 env。
+_IS_WINDOWS = os.name == "nt"
+
+
+def _tela_path(env: str, *, win: str, posix: str) -> Path:
+    value = os.environ.get(env)
+    return Path(value) if value else Path(win if _IS_WINDOWS else posix)
+
+
 TELA_DEFAULTS: dict[str, Any] = {
-    #: tela 解压目录（含 bin/tela.exe 与 presets/）
-    "home": Path("D:/tools/tela"),
-    #: $TELA_MODELS：junction 到 ComfyUI 的模型目录，零额外占用
-    "models": Path("D:/tools/tela/models"),
-    #: $TELA_CACHE：必须留在空间充足的盘。默认值在 C 盘，会把 C 盘吃满。
-    "cache": Path("D:/tools/tela/cache"),
+    #: tela 解压目录（含 bin/tela[.exe] 与 presets/）
+    "home": _tela_path("TELA_HOME", win="D:/tools/tela", posix="/opt/tela"),
+    #: $TELA_MODELS：指向 diffusions_models/ text_encoders/ vae/ loras/ 的根
+    "models": _tela_path("TELA_MODELS", win="D:/tools/tela/models", posix="/data/tela/models"),
+    #: $TELA_CACHE：必须留在空间充足的盘。默认值在 $HOME，会把系统盘吃满。
+    "cache": _tela_path("TELA_CACHE", win="D:/tools/tela/cache", posix="/data/tela/cache"),
     #: 自建 preset（含 checkpoint / lora / knots / spark=on）
-    "preset": "onedrama",
-    #: 8 GB 卡留约 0.5 GB 给 CUDA context 与桌面合成
-    "vram_budget": "7.5gb",
+    "preset": os.environ.get("TELA_PRESET") or "onedrama",
+    #: 显存预算。8 GB 卡留约 0.5 GB 给 CUDA context 与桌面合成；
+    #: 24 GB 卡（4090D）给 22gb 留同样的余量。
+    "vram_budget": os.environ.get("TELA_VRAM_BUDGET")
+    or ("7.5gb" if _IS_WINDOWS else "22gb"),
     #: 单条渲染的默认墙钟上限。73 帧实测 66 s，294 帧预计 2~3 min，
     #: 给 20 min 是为了容忍主机内存压力导致的 NVMe 流式抖动。
     "timeout_seconds": 1200.0,
@@ -188,16 +201,27 @@ class TelaProvider:
 
     @property
     def exe(self) -> Path:
-        return self.home / "bin" / "tela.exe"
+        """可执行文件名按平台取。
+
+        Windows 是 `tela.exe`，Linux 是 `tela`。写死 `.exe` 会让部署到 Linux 时
+        在就绪检查就失败 —— 好在检查里给了修复提示，不会跑到加载权重才炸。
+        也允许 `TELA_EXE` 显式指定（自编译或换分支时用）。
+        """
+        override = os.environ.get("TELA_EXE")
+        if override:
+            return Path(override)
+        name = "tela.exe" if _IS_WINDOWS else "tela"
+        return self.home / "bin" / name
 
     def assert_ready(self) -> None:
         """前置检查：缺件时给出**可直接执行**的修复动作，而不是让它在加载
         19 GB 权重之后才报一个看不懂的错。"""
         if not self.exe.exists():
+            pkg = "tela-windows-x86_64-cu128.zip" if _IS_WINDOWS else "tela-linux-x86_64-cu128.tar.gz"
             raise TelaNotReady(
                 f"找不到 tela 可执行文件：{self.exe}\n"
-                f"修复：从 https://github.com/sfumato-ai/tela/releases 下载 "
-                f"tela-windows-x86_64-cu128.zip 解压到 {self.home}"
+                f"修复：从 https://github.com/sfumato-ai/tela/releases 下载 {pkg} "
+                f"解压到 {self.home}（需含 bin/ 与 presets/）"
             )
         preset_file = self.home / "presets" / f"{self.preset}.txt"
         if not preset_file.exists():

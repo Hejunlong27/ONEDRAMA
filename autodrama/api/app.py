@@ -138,7 +138,8 @@ DEFAULT_PROJECT_SETTINGS: dict[str, Any] = {
     "image_workflow": "moss_t2i",
     "episode_minutes": 8.0,
     "export_mode": "single",
-    "subtitle": {"anchor_x": 0.5, "anchor_y": 0.6, "font": "Microsoft YaHei", "size": 62},
+    # font 留空 = 渲染时按系统可用字体自动选（见 services/subtitle.default_font）
+    "subtitle": {"anchor_x": 0.5, "anchor_y": 0.6, "font": "", "size": 62},
 }
 
 

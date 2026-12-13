@@ -347,49 +347,101 @@ def _stage_analyze(ctx: StageContext) -> dict[str, Any]:
         llm,
         on_stage=lambda stage, detail, extra: ctx.progress(0, f"{stage}: {detail}"),
     )
-    # embed_style=False：画风留到出图阶段合成。理由见 StoryPipeline.run 的 docstring ——
-    # 烧进 story.json 的话，换一次画风就得重跑 analyze（LLM 花钱又慢）。
-    pkg = pipeline.run(source, n_chapters=n_chapters, embed_style=False)
-    if not pkg.ok:
-        problems = "; ".join(f"{i.code}: {i.detail}" for i in pkg.issues if i.severity == "error")
-        raise StageError(f"故事结构校验未通过: {problems}")
 
-    shots: list[dict[str, Any]] = []
-    for scene_id, plans in pkg.shots.items():
-        for plan in plans:
-            shots.append(asdict(plan))
+    # ---- 分卷：原文超过单次可读量时必须切，否则只有一个头（前 14000 字）会被读到
+    from autodrama.services.story_engine.chunked import (
+        MAX_SOURCE_CHARS_PER_CHUNK,
+        run_chunked,
+    )
+
+    want_chunked = ctx.options.get("chunked")
+    if want_chunked is None:
+        want_chunked = len(source) > MAX_SOURCE_CHARS_PER_CHUNK
+    chunked_report: dict[str, Any] | None = None
+
+    if want_chunked and len(source) > MAX_SOURCE_CHARS_PER_CHUNK:
+        result = run_chunked(
+            pipeline,
+            source,
+            # 分卷时 n_chapters 是**全篇总章数**，各卷按字数比例分。
+            # 不这么算的话，14 卷各要 3 章 → 42 章，每章被摊到 3 个镜头，节奏会碎。
+            # 传 None 让 chunked 自己按「约 4000 字一章」推算。
+            total_chapters=n_chapters if n_chapters and n_chapters > 0 else None,
+            max_chunks=int(ctx.options.get("max_chunks") or 200),
+            on_progress=ctx.progress,
+        )
+        if not result.ok:
+            raise StageError(
+                "分卷分析没有产出镜头: " + "; ".join(result.issues[:3] or ["未知原因"])
+            )
+        payload = dict(result.payload)
+        payload["chunk_meta"] = {
+            "chunks": result.chunks,
+            "ok_chunks": result.ok_chunks,
+            "failed_chunks": result.failed_chunks,
+            "elapsed_seconds": result.elapsed_seconds,
+            "issues": result.issues,
+        }
+        chunked_report = payload["chunk_meta"]
+        shots = payload.get("shots") or []
+        if result.issues:
+            ctx.progress(0, "分卷提示: " + " / ".join(result.issues[:2]))
+    else:
+        # embed_style=False：画风留到出图阶段合成。理由见 StoryPipeline.run 的 docstring ——
+        # 烧进 story.json 的话，换一次画风就得重跑 analyze（LLM 花钱又慢）。
+        pkg = pipeline.run(source, n_chapters=n_chapters, embed_style=False)
+        if not pkg.ok:
+            problems = "; ".join(f"{i.code}: {i.detail}" for i in pkg.issues if i.severity == "error")
+            raise StageError(f"故事结构校验未通过: {problems}")
+
+        shots = []
+        for scene_id, plans in pkg.shots.items():
+            for plan in plans:
+                shots.append(asdict(plan))
+        payload = {
+            "bible": asdict(pkg.bible),
+            "chapters": [asdict(c) for c in pkg.chapters],
+            "originality": pkg.originality,
+            "llm_usage": pkg.llm_usage,
+        }
 
     # ★ 覆盖度必须落盘并在界面上说出来。
     #   S1 分析阶段对原文有硬截断（`stage1_analyze` 的 max_chars=14000），
     #   也就是说 20 万字的小说**只用前 7%**。这个截断原本是静默的 ——
     #   使用者会以为自己在做 120 分钟的长片，实际只覆盖了开头。
-    analyzed_chars = min(len(source), 14000)
-    coverage = {
-        "source_chars": len(source),
-        "analyzed_chars": analyzed_chars,
-        "ratio": round(analyzed_chars / max(1, len(source)), 4),
-        "truncated": len(source) > analyzed_chars,
-    }
+    if chunked_report and "coverage" in payload:
+        coverage = payload["coverage"]
+    else:
+        # 未分卷：S1 只读了前 14000 字，这里如实记下来（别静默）
+        analyzed_chars = min(len(source), 14000)
+        coverage = {
+            "source_chars": len(source),
+            "analyzed_chars": analyzed_chars,
+            "ratio": round(analyzed_chars / max(1, len(source)), 4),
+            "truncated": len(source) > analyzed_chars,
+        }
 
-    payload = {
-        "bible": asdict(pkg.bible),
-        "chapters": [asdict(c) for c in pkg.chapters],
-        "shots": shots,
-        "originality": pkg.originality,
-        "llm_usage": pkg.llm_usage,
-        "coverage": coverage,
-    }
+    payload["shots"] = shots
+    payload["coverage"] = coverage
     ctx.write_json("story/story.json", payload)
     ctx.progress(100, f"{len(shots)} 个镜头")
-    result = {"shots": len(shots), "chapters": len(pkg.chapters), "llm_usage": pkg.llm_usage}
-    if coverage["truncated"]:
+
+    result: dict[str, Any] = {
+        "shots": len(shots),
+        "chapters": len(payload.get("chapters") or []),
+        "llm_usage": payload.get("llm_usage") or {},
+        "chunked": bool(chunked_report),
+    }
+    if chunked_report:
+        result["chunk_meta"] = chunked_report
+    if coverage.get("truncated"):
         result["coverage_warning"] = (
-            f"原文 {len(source)} 字，只分析了前 {analyzed_chars} 字"
-            f"（{coverage['ratio'] * 100:.1f}%）。长片需要分卷分析。"
+            f"原文 {coverage['source_chars']} 字，实际分析 {coverage['analyzed_chars']} 字"
+            f"（{coverage['ratio'] * 100:.1f}%）。有卷失败或被预算截断。"
         )
         ctx.progress(
             100,
-            f"⚠ 原文 {len(source)} 字，只分析了前 {analyzed_chars} 字 —— 需分卷才能覆盖全篇",
+            f"⚠ 只覆盖了原文的 {coverage['ratio'] * 100:.1f}% —— 看分卷提示",
         )
     return result
 
@@ -1165,7 +1217,7 @@ def _subtitle_style(ctx: StageContext, width: int, height: int) -> dict[str, Any
     |---|---|---|
     | `anchor_x` | 水平锚点，0~1 | 0.5（居中） |
     | `anchor_y` | 垂直锚点，0~1 | 0.6（6:4 分界处） |
-    | `font` | 字体名 | Microsoft YaHei |
+    | `font` | 字体名 | 系统自动探测（Linux: Noto Sans CJK SC / Windows: 微软雅黑） |
     | `size` | 字号，**1080 宽基准** | 62 |
 
     字号为什么按 1080 基准存：同一个项目会出 480p / 768p / 1088p 三种尺寸，
@@ -1194,7 +1246,9 @@ def _subtitle_style(ctx: StageContext, width: int, height: int) -> dict[str, Any
         "anchor_x": _clamp(raw.get("anchor_x"), 0.0, 1.0, 0.5),
         # 默认 0.6 = 画面上下按 6:4 分，字幕压在分界线上
         "anchor_y": _clamp(raw.get("anchor_y"), 0.0, 1.0, 0.6),
-        "font": str(raw.get("font") or "Microsoft YaHei"),
+        # 没设字体就让系统挑（Linux 上是 Noto CJK，Windows 上是雅黑）。
+        # 写死雅黑在 Linux 上会整片方框 —— 这个坑只会在部署后才炸。
+        "font": str(raw.get("font") or ""),
         "fontsize": size,
         "hook_fontsize": int(round(80 * ratio)),
         "fast_fontsize": int(round(68 * ratio)),
