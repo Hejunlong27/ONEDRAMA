@@ -324,23 +324,57 @@ def _stage_ingest(ctx: StageContext) -> dict[str, Any]:
     return {"chars": len(body), "path": str(target)}
 
 
+def _llm_config(ctx: StageContext) -> tuple[str, str, str]:
+    """解析 LLM 连接三要素：api_key / base_url / model。
+
+    优先级：阶段 options > 环境变量 > `.env`（经 Settings 读取）。
+
+    ## 为什么要走 Settings 而不是只读 os.environ
+
+    `.env` 由 pydantic-settings 加载，**不会写回 os.environ**。所以只读
+    `os.environ["LLM_API_KEY"]` 的代码在「.env 里配了 key」的机器上仍然报
+    「缺少 LLM_API_KEY」—— 用户会看着 `.env` 一脸问号。systemd 用
+    `EnvironmentFile` 的机器碰不到这个问题，本机和开发机必碰。
+
+    返回空 api_key 表示未配置，由调用方决定抛错还是降级。
+    """
+    api_key = str(ctx.options.get("llm_api_key") or os.environ.get("LLM_API_KEY") or "")
+    base_url = str(ctx.options.get("llm_base_url") or os.environ.get("LLM_BASE_URL") or "")
+    model = str(ctx.options.get("llm_model") or os.environ.get("LLM_MODEL") or "")
+
+    if not api_key or not base_url or not model:
+        try:
+            from autodrama.core.config import Settings
+
+            conf = Settings()
+            if not api_key and conf.llm_api_key:
+                api_key = conf.llm_api_key.get_secret_value()
+            base_url = base_url or conf.llm_base_url or ""
+            model = model or conf.llm_model or ""
+        except Exception:  # noqa: BLE001 - 配置读不到就只用 env，不阻断
+            pass
+
+    return api_key, base_url or "https://maas.qianwenaiapi.com/compatible-mode/v1", model or "qwen-plus"
+
+
 def _stage_analyze(ctx: StageContext) -> dict[str, Any]:
     """跑故事引擎，产出 story.json（bible + 每个镜头的 narration/emotion）。"""
     from autodrama.providers.llm.client import LLMClient, LLMNotConfigured
     from autodrama.services.story_engine.llm_pipeline import StoryPipeline
 
-    api_key = ctx.options.get("llm_api_key") or os.environ.get("LLM_API_KEY", "")
-    base_url = ctx.options.get("llm_base_url") or os.environ.get(
-        "LLM_BASE_URL", "https://maas.qianwenaiapi.com/compatible-mode/v1"
-    )
-    model = ctx.options.get("llm_model") or os.environ.get("LLM_MODEL", "qwen-plus")
+    api_key, base_url, model = _llm_config(ctx)
     if not api_key:
         raise LLMNotConfigured(
             "缺少 LLM_API_KEY。在 .env 或环境变量里配置（OpenAI 兼容端点即可）"
         )
 
     source = (ctx.dir / "source" / "text.md").read_text(encoding="utf-8")
-    n_chapters = int(ctx.options.get("n_chapters") or ctx.state.settings.get("n_chapters") or 3)
+    # 章数是「用户明确要几章」还是「没说过，按单篇默认 3 章」——两者必须区分。
+    # 分卷时 n_chapters 被当成**全篇总章数**，若把默认的 3 也带进去，
+    # 100 万字切 9 卷就变成「每卷 0.3 章」→ 每卷保底 1 章，全片只有 9 章。
+    explicit_chapters = ctx.options.get("n_chapters") or ctx.state.settings.get("n_chapters")
+    auto_chapters = not bool(explicit_chapters)
+    n_chapters = int(explicit_chapters) if explicit_chapters else 3
 
     llm = LLMClient(base_url=base_url, api_key=api_key, model=model)
     pipeline = StoryPipeline(
@@ -366,7 +400,8 @@ def _stage_analyze(ctx: StageContext) -> dict[str, Any]:
             # 分卷时 n_chapters 是**全篇总章数**，各卷按字数比例分。
             # 不这么算的话，14 卷各要 3 章 → 42 章，每章被摊到 3 个镜头，节奏会碎。
             # 传 None 让 chunked 自己按「约 4000 字一章」推算。
-            total_chapters=n_chapters if n_chapters and n_chapters > 0 else None,
+            # 没显式指定就传 None，让 chunked 按「约 4000 字一章」自己推算
+            total_chapters=None if auto_chapters else n_chapters,
             max_chunks=int(ctx.options.get("max_chunks") or 200),
             on_progress=ctx.progress,
         )
@@ -600,12 +635,12 @@ def _stage_cast(ctx: StageContext) -> dict[str, Any]:
             from autodrama.providers.llm.client import LLMClient
             from autodrama.services.cast_llm import attribute_by_scenes
 
-            api_key = _os.environ.get("LLM_API_KEY", "")
+            api_key, base_url, model = _llm_config(ctx)
             if api_key:
                 llm = LLMClient(
-                    base_url=_os.environ.get("LLM_BASE_URL", ""),
+                    base_url=base_url,
                     api_key=api_key,
-                    model=_os.environ.get("LLM_MODEL", "qwen-plus"),
+                    model=model,
                     max_retries=2,
                 )
                 result = attribute_by_scenes(text, cast, llm, progress=ctx.progress)

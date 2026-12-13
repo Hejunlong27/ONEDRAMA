@@ -1,0 +1,8 @@
+# ONEDRAMA 专用 preset：首帧生视频（FL2VA + 8 步 turbo）
+#
+# spark=on 只能写在这里：v0.5.20 的 render 子命令没有 --spark 开关。
+# 缺了它 tela 会退回 dense 注意力（日志显示 attention dense）。
+checkpoint=minimax_h3_fl2va_pruned_int8_convrot.safetensors
+lora=minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:1.0:fold
+knots=1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0
+spark=on
