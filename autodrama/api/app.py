@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import uuid
@@ -123,6 +124,78 @@ class VoiceImport(BaseModel):
 # --------------------------------------------------------------------- 应用
 
 
+#: 新项目的默认设置。视频尺寸 1088x1920 是成片级（实测 120 s / 秒视频），
+#: 但 480p 才是预览时该用的档 —— 所以导出页会再让使用者确认一次分辨率。
+#:
+#: `export_mode` 默认 single（整段）：分集是长片才需要的，短片分集反而添乱。
+DEFAULT_PROJECT_SETTINGS: dict[str, Any] = {
+    "width": 1088,
+    "height": 1920,
+    "fps": 24,
+    "video_size": "1088x1920",
+    "style_id": "guoman_3d",
+    "style_prompt": "",
+    "image_workflow": "moss_t2i",
+    "episode_minutes": 8.0,
+    "export_mode": "single",
+    "subtitle": {"anchor_x": 0.5, "anchor_y": 0.6, "font": "Microsoft YaHei", "size": 62},
+}
+
+
+#: 允许的分辨率档位（宽高必须都是 32 的倍数，tela 硬要求）
+RESOLUTION_PRESETS: dict[str, tuple[int, int]] = {
+    "480p": (480, 864),
+    "768p": (768, 1344),
+    "1088p": (1088, 1920),
+}
+
+
+def _normalize_settings(incoming: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """把一次设置更新归一成自洽的一组值。
+
+    规则：
+    1. 给了 `resolution`（档位名）→ 同时写 width/height/video_size
+    2. 单独给了 width/height → 顺推 `resolution` 与 `video_size`
+       （成片尺寸与生成尺寸不分家：分家会出现「成片 1088 但视频素材 480」，
+        放大靠 ffmpeg 拉伸，观感比直接生成差得多）
+    3. 宽高不是 32 的倍数 → 就近向上取整，并把原始值退回给前端看
+    """
+    out = dict(incoming)
+    preset = out.get("resolution")
+    if isinstance(preset, str) and preset in RESOLUTION_PRESETS:
+        w, h = RESOLUTION_PRESETS[preset]
+        out.update({"width": w, "height": h, "video_size": f"{w}x{h}", "resolution": preset})
+        return out
+
+    width = out.get("width", current.get("width"))
+    height = out.get("height", current.get("height"))
+    if width is None or height is None:
+        return out
+
+    try:
+        w = int(width)
+        h = int(height)
+    except (TypeError, ValueError):
+        out.pop("width", None)
+        out.pop("height", None)
+        return out
+
+    # 32 对齐：1080 → 1088。只往上加，不裁掉画面
+    w32 = (w + 31) // 32 * 32
+    h32 = (h + 31) // 32 * 32
+    out["width"], out["height"] = w32, h32
+    out["video_size"] = f"{w32}x{h32}"
+    for name, (pw, ph) in RESOLUTION_PRESETS.items():
+        if (w32, h32) == (pw, ph):
+            out["resolution"] = name
+            break
+    else:
+        out.pop("resolution", None)
+    if (w, h) != (w32, h32):
+        out["_aligned_from"] = f"{w}x{h}"
+    return out
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="ONEDRAMA", version="1.0.0", docs_url="/api/docs")
     jobs = JobRegistry()
@@ -170,7 +243,10 @@ def create_app() -> FastAPI:
     @app.post("/api/projects")
     def create_project(body: ProjectCreate) -> dict[str, Any]:
         try:
-            state = store.create(body.slug, body.title or body.slug, body.settings)
+            # 新项目一律落一份完整默认设置：设置面板的每一项都要有值，
+            # 否则前端得为「没设过」写一层兜底，兜底和真实默认值两处会各说各话。
+            merged = {**DEFAULT_PROJECT_SETTINGS, **(body.settings or {})}
+            state = store.create(body.slug, body.title or body.slug, merged)
         except (StageError, ZoneError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return state.to_dict()
@@ -182,7 +258,10 @@ def create_app() -> FastAPI:
         except StageError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         data = state.to_dict()
-        data["artifacts"] = _list_artifacts(zones().project_dir(slug))
+        base = zones().project_dir(slug)
+        data["artifacts"] = _list_artifacts(base)
+        # 成片清单：整段和分集都放进来，前端不用猜文件名规则
+        data["outputs"] = _list_outputs(base)
         return data
 
     @app.delete("/api/projects/{slug}")
@@ -195,8 +274,14 @@ def create_app() -> FastAPI:
 
     @app.post("/api/projects/{slug}/settings")
     def update_settings(slug: str, settings: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """改项目设置。分辨率三个字段必须一起动，否则会出现「成片 1088、视频 480」。
+
+        `subtitle` 是嵌套对象，用整体替换而不是深合并 —— 深合并会让「删掉一个字幕
+        字段」变成做不到的事（前端取消勾选后字段还在）。
+        """
         state = store.load(slug)
-        state.settings.update(settings)
+        merged = {**state.settings, **_normalize_settings(settings, state.settings)}
+        state.settings = merged
         store.save(state)
         return state.to_dict()
 
@@ -503,6 +588,146 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="文件不存在")
         return FileResponse(target)
 
+    # ------------------------------------------------------------ 单镜重做
+
+    @app.post("/api/projects/{slug}/shots/{shot_id}/invalidate")
+    def invalidate_shot(
+        slug: str,
+        shot_id: str,
+        kinds: list[str] = Body(default=["image", "video"], embed=True),
+    ) -> dict[str, Any]:
+        """删掉单个镜头的产物，让它下次重跑时被重新生成。
+
+        ## 为什么用「删产物」而不是「加一个重生成接口」
+
+        images / videos 阶段本来就跳过已存在的文件（这是断点续跑的基础）。
+        所以「重新生成这一镜」= 把它的文件删掉再正常跑一遍，不需要给阶段加
+        任何特殊的单镜分支 —— 加了分支就等于两条代码路径，早晚不一致。
+
+        副作用是阶段状态会被标成 stale：这是对的，产物确实不全了。
+        """
+        base = zones().project_dir(slug)
+        if not base.exists():
+            raise HTTPException(status_code=404, detail=f"项目不存在: {slug}")
+
+        # ★ shot_id 会拼进路径，必须限字符集。不校验等于开了个任意文件删除的口子。
+        if not re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", shot_id or ""):
+            raise HTTPException(status_code=400, detail="shot_id 非法")
+
+        targets: list[Path] = []
+        if "image" in kinds:
+            targets.append(base / "images" / f"{shot_id}.png")
+        if "video" in kinds:
+            targets.append(base / "videos" / f"{shot_id}.mp4")
+
+        removed: list[str] = []
+        for path in targets:
+            if path.exists() and base in path.resolve().parents:
+                path.unlink()
+                removed.append(path.name)
+
+        state = store.load(slug)
+        touched = []
+        for name in ("images", "videos", "render"):
+            rec = state.stages.get(name)
+            if rec and rec.status == "done":
+                rec.status = "stale"
+                touched.append(name)
+        store.save(state)
+        return {"shot_id": shot_id, "removed": removed, "stale_stages": touched}
+
+    # ------------------------------------------------------------ 画风库
+
+    @app.get("/api/styles")
+    def list_styles() -> dict[str, Any]:
+        """精修预设（默认选项）+ 扩展库规模 + 缺省值。
+
+        两级结构：`presets` 是给自己看的 10 条完整提示词；`library` 只是数量与
+        分组，具体条目走 `/api/styles/search?q=`，避免一次吐 306 条把前端压死。
+        """
+        from autodrama.services.style_library import (
+            DEFAULT_PROJECT_STYLE,
+            curated_styles,
+            load_library,
+        )
+
+        library_info: dict[str, Any] = {"available": False, "total": 0, "groups": []}
+        try:
+            lib = load_library()
+            library_info = {
+                "available": True,
+                "total": len(lib),
+                "groups": lib.summary().get("groups", []),
+            }
+        except Exception as exc:  # noqa: BLE001 - 库文件缺失不影响精修预设
+            library_info["error"] = f"{type(exc).__name__}: {exc}"
+
+        return {
+            "default": DEFAULT_PROJECT_STYLE,
+            "presets": curated_styles(),
+            "library": library_info,
+        }
+
+    @app.get("/api/styles/search")
+    def search_styles(q: str = "", limit: int = 30) -> list[dict[str, Any]]:
+        from autodrama.services.style_library import load_library
+
+        try:
+            lib = load_library()
+        except Exception:  # noqa: BLE001
+            return []
+        if not q.strip():
+            return []
+        return [
+            {"id": st.key, "name": st.name, "group": st.group_name, "prompt": st.prompt("zh")[0]}
+            for st in lib.search(q, limit=limit)
+        ]
+
+    # ------------------------------------------------------------ 制作方案
+
+    @app.get("/api/projects/{slug}/plan")
+    def get_plan(slug: str) -> dict[str, Any]:
+        """读方案。还没跑过 plan 阶段时返回 404 —— 前端据此显示「先生成方案」。"""
+        path = zones().project_dir(slug) / "plan" / "plan.json"
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="还没有制作方案，先跑「方案预览」")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @app.post("/api/projects/{slug}/plan")
+    def save_plan(slug: str, plan: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """保存人工修改后的方案，并写回 story.json。
+
+        ★ 写回 story 是必须的：cast/script/images/videos 都读 story.json，
+        只存 plan.json 等于「改了但没生效」。
+        """
+        from autodrama.services.project_plan import apply_plan
+
+        base = zones().project_dir(slug)
+        story_path = base / "story" / "story.json"
+        if not story_path.exists():
+            raise HTTPException(status_code=400, detail="还没有分镜，先跑「分析小说」与「方案预览」")
+        story = json.loads(story_path.read_text(encoding="utf-8"))
+        updated = apply_plan(story, plan)
+        story_path.write_text(
+            json.dumps(updated, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        plan_path = base / "plan" / "plan.json"
+        plan_path.parent.mkdir(parents=True, exist_ok=True)
+        plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        # 删掉的镜头 / 改过的提示词会让下游产物过期，标记失效便于前端提示重跑
+        state = store.load(slug)
+        for name in ("cast", "script", "segment", "images", "videos", "tts", "render"):
+            record = state.stages.get(name)
+            if record and record.status == "done":
+                record.status = "stale"
+        store.save(state)
+        return {
+            "saved": True,
+            "shots": len(updated.get("shots") or []),
+            "episodes": len(plan.get("episodes") or []),
+        }
+
     @app.get("/api/workflows")
     def list_workflows() -> dict[str, list[str]]:
         out: dict[str, list[str]] = {}
@@ -544,6 +769,35 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     return app
+
+
+def _list_outputs(base: Path) -> list[dict[str, Any]]:
+    """列出 render/ 下已出的成片。
+
+    `episode_01.mp4` 这类名字是分集导出的产物。这里不从文件名反推语义，
+    只给「文件名 + 大小 + 修改时间」，让界面自己决定怎么显示 ——
+    文件名规则以后可能变，接口不该绑死它。
+    """
+    folder = base / "render"
+    if not folder.exists():
+        return []
+    out: list[dict[str, Any]] = []
+    for path in sorted(folder.glob("*.mp4")):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        name = path.name
+        kind = "single" if name == "final.mp4" else ("episode" if name.startswith("episode") else "other")
+        out.append(
+            {
+                "name": name,
+                "kind": kind,
+                "size_mb": round(stat.st_size / 1e6, 2),
+                "mtime": round(stat.st_mtime, 0),
+            }
+        )
+    return out
 
 
 def _list_artifacts(base: Path) -> dict[str, int]:

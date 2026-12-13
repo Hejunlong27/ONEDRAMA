@@ -215,3 +215,293 @@ class StyleLibrary:
 def load_library(path: str | None = None) -> StyleLibrary:
     """单例加载。306 条 JSON 只有几百 KB，缓存起来避免重复 IO。"""
     return StyleLibrary(path or DEFAULT_PATH)
+
+
+# ====================================================================== 精修预设
+#
+# 上面那 306 条是「可枚举的库」，覆盖广但精度一般（很多条只有一句风格名）。
+# 下面这 10 条是**人工精修**的完整提示词：把风格特征拆到材质、光比、色彩秩序、
+# 镜头语言都写清楚，能直接压住整张图的调性。
+#
+# 两级结构是刻意的：
+#   - 精修预设做「默认选项」—— 用户不该在 306 条里翻半小时
+#   - 扩展库做「想找更特殊的风格时再进」
+#
+# ## 关于第 4 条（真人古偶）的清理
+#
+# 原文里混了编写指令：「核心描述：…生成时必须把这些风格特征落实到角色造型…，
+# 而不是只写风格名称」。那是给人看的说明。直接喂给模型，模型会试图把「说明文字」
+# 这件事画出来。所以这里只留视觉特征，指令性文字剥掉。
+
+CURATED_NEGATIVE = (
+    "worst quality, lowres, blurry, jpeg artifacts, watermark, logo, signature, "
+    "text, subtitles, deformed hands, extra fingers, mutated limbs, "
+    "duplicated face, asymmetric eyes, plastic skin, oversaturated"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CuratedStyle:
+    id: str
+    name: str
+    group: str
+    prompt: str
+    negative: str = ""
+    note: str = ""
+
+
+CURATED_STYLES: tuple[CuratedStyle, ...] = (
+    CuratedStyle(
+        id="jrpg_cg",
+        name="日式幻想 CG",
+        group="动画",
+        note="JRPG 过场质感，理想化角色，适合奇幻冒险",
+        prompt=(
+            "JRPG-inspired fantasy CG look, Japanese console-game cinematic character render, "
+            "anime-real idealized character aesthetics, refined hair strands and luminous eyes, "
+            "sleek fantasy armor, layered leather metal feather and fabric costume design, "
+            "asymmetrical modern fantasy outfit language, graceful but dramatic character posing, "
+            "cool silver-blue cinematic highlights, delicate skin shading, "
+            "romantic melancholic atmosphere, polished high-end game-cinematic finish"
+        ),
+        negative="chibi, super-deformed, western cartoon proportions",
+    ),
+    CuratedStyle(
+        id="guoman_3d",
+        name="3D 半写实国漫",
+        group="动画",
+        note="虚幻引擎质感与写实骨相，最贴近主流国漫短剧",
+        prompt=(
+            "3D 半写实国漫风，非真人实拍，电影级 3D CG 渲染，虚幻引擎 5 画面质感，"
+            "东方审美与古装结构，真实人体比例和写实骨相，细腻的皮肤、头发、布料、皮革、"
+            "金属和木石材质，PBR 物理渲染，柔和次表面散射，自然体积光与电影级布光，"
+            "低饱和电影调色，浅景深，角色身份与服装稳定，高清细节"
+        ),
+        negative="照片感, 真人实拍, 二次元夸张比例, 卡通比例",
+    ),
+    CuratedStyle(
+        id="ghibli",
+        name="吉卜力手绘",
+        group="动画",
+        note="水彩手绘肌理与自然天光，治愈向题材",
+        prompt=(
+            "吉卜力手绘动画，宫崎骏原生治愈画风，真实水彩手绘肌理，自然天光光影，"
+            "清新柔和配色，细腻手绘线条，治愈自然氛围"
+        ),
+        negative="3D render, CGI, photorealistic skin",
+    ),
+    CuratedStyle(
+        id="gufeng_live",
+        name="真人古偶唯美柔光",
+        group="真人质感",
+        note="古装唯美柔光、飘逸衣袂，适合古偶情感戏",
+        prompt=(
+            "古偶唯美柔光，古装人物的唯美姿态，柔光肤色，飘逸衣袂，花树亭台与浪漫氛围，"
+            "精致妆造，轻盈色彩，梦幻景深，情绪化叙事，统一主色与清晰辅色，"
+            "稳定色彩秩序，符合角色身份的配色，明确主光与轮廓光，"
+            "符合情绪的明暗层次，角色中心构图与清晰剪影，"
+            "与世界观统一的背景空间，叙事道具与材质细节"
+        ),
+        negative="modern clothing, streetwear, harsh flash lighting",
+    ),
+    CuratedStyle(
+        id="street_cartoon",
+        name="美式街头动作卡通",
+        group="卡通",
+        note="粗描边、简化形体，动作场面有张力",
+        prompt=(
+            "American street-action cartoon style, bold outlines, "
+            "muscular but simplified character shapes, neon or urban color accents, "
+            "gritty but kid-friendly atmosphere, expressive character rendering"
+        ),
+        negative="3D render, photorealistic, anime",
+    ),
+    CuratedStyle(
+        id="experimental_anime",
+        name="强视觉实验日漫",
+        group="动画",
+        note="大色块与非常规机位，适合意识流段落",
+        prompt=(
+            "Japanese experimental anime visual style, clean stylized linework, "
+            "bold flat color fields, graphic spatial rhythm, unusual camera angles, "
+            "minimal symbolic backgrounds, sharp emotional tone"
+        ),
+        negative="3D render, photorealistic, cluttered detail",
+    ),
+    CuratedStyle(
+        id="soulslike",
+        name="魂系游戏美术",
+        group="动画",
+        note="废墟史诗感、冷调低饱和，压抑沉重",
+        prompt=(
+            "soulslike dark game-art look, ruined epic atmosphere, "
+            "heavy medieval-fantasy design language, ash, stone, metal and worn cloth texture, "
+            "cold desaturated palette, lonely heroic scale, ritualistic composition, "
+            "oppressive boss-level presence, cinematic game lighting"
+        ),
+        negative="bright cartoon fantasy, chibi, cheerful palette",
+    ),
+    CuratedStyle(
+        id="xianxia",
+        name="仙侠玄幻",
+        group="真人质感",
+        note="云山玉青金配色，仙门建筑与漂浮衣料",
+        prompt=(
+            "Chinese xianxia fantasy live-action look, ethereal mountain mist, "
+            "elegant flowing costumes, soft celestial light, "
+            "jade, white, cyan and gold palette, graceful magical atmosphere, "
+            "floating fabric movement, refined palace or sect architecture, "
+            "controlled volumetric haze, romantic fantasy scale"
+        ),
+        negative="modern architecture, urban street, overexposed highlight clipping",
+    ),
+    CuratedStyle(
+        id="surreal_film",
+        name="超现实电影",
+        group="真人质感",
+        note="空间逻辑不可能但成立，文艺向",
+        prompt=(
+            "surreal live-action film look, impossible spatial logic, "
+            "symbolic visual logic, dreamlike continuity, poetic composition, "
+            "unexpected juxtaposition, restrained but uncanny color, soft haze, "
+            "philosophical mood, cinematic art-house surrealism"
+        ),
+        negative="fantasy spectacle overload, generic blockbuster lighting",
+    ),
+    CuratedStyle(
+        id="satire_cartoon",
+        name="美式讽刺家庭卡通",
+        group="卡通",
+        note="粗线条平涂、日常夸张表情，喜剧向",
+        prompt=(
+            "American satirical TV cartoon style, simple thick outlines, flat bright colors, "
+            "simplified everyday backgrounds, exaggerated everyday expressions, "
+            "clean TV-cartoon finish"
+        ),
+        negative="3D render, anime, detailed shading",
+    ),
+)
+
+_CURATED_BY_ID = {s.id: s for s in CURATED_STYLES}
+
+#: 项目缺省画风。选国漫而不是日式赛璐璐：本项目主打国产小说改编短剧，
+#: 3D 半写实的观感最接近它们在抖音/红果上看到的东西。
+DEFAULT_PROJECT_STYLE = "guoman_3d"
+
+
+def curated_styles() -> list[dict]:
+    """给界面的精修预设（顺序即推荐顺序）。"""
+    return [
+        {
+            "id": s.id,
+            "name": s.name,
+            "group": s.group,
+            "note": s.note,
+            "prompt": s.prompt,
+            "negative": s.negative,
+        }
+        for s in CURATED_STYLES
+    ]
+
+
+def get_curated(style_id: str | None) -> CuratedStyle | None:
+    return _CURATED_BY_ID.get(str(style_id or ""))
+
+
+def resolve_style(
+    settings: dict | None = None,
+    options: dict | None = None,
+) -> dict:
+    """把项目设置翻译成实际要用的画风。**这是唯一的画风入口。**
+
+    优先级（高 → 低）：
+        1. `options.style_prompt` —— 本次阶段执行的临时覆盖
+        2. `settings.style_prompt` —— 项目自定义提示词（可叠加在预设之上）
+        3. `settings.style_id` 命中精修预设
+        4. `settings.style_id` 命中 306 条扩展库
+        5. 缺省精修预设（3D 半写实国漫）
+
+    返回 `{id, name, prompt, negative, source}`，`source ∈ {custom, curated, library, default}`。
+
+    ## 为什么自定义与预设走同一条通路
+
+    如果自定义单独开一个分支（比如「有自定义就不拼预设」），就会出现
+    「内置生效、自定义不生效」或者反过来只在某条路径上出现的坑。
+    统一成「先定基底，再叠自定义」，两种输入的行为可预测。
+    """
+    settings = settings or {}
+    options = options or {}
+
+    custom = str(options.get("style_prompt") or settings.get("style_prompt") or "").strip()
+    style_id = str(options.get("style_id") or settings.get("style_id") or "").strip()
+
+    base_prompt = ""
+    negative = ""
+    name = ""
+    sid = ""
+
+    curated = get_curated(style_id) if style_id else None
+    if curated:
+        base_prompt, negative, name, sid = curated.prompt, curated.negative, curated.name, curated.id
+    elif style_id:
+        # 扩展库：306 条，没有反向词也没有精修说明
+        try:
+            style = load_library().maybe(style_id)
+        except Exception:  # noqa: BLE001 - 库文件缺失不该让出图整体失败
+            style = None
+        if style:
+            base_prompt, _lang = style.prompt("zh")
+            name, sid = style.name, style.key
+
+    if not base_prompt:
+        curated = _CURATED_BY_ID[DEFAULT_PROJECT_STYLE]
+        base_prompt, negative, name, sid = (
+            curated.prompt,
+            curated.negative,
+            curated.name,
+            curated.id,
+        )
+
+    if custom:
+        return {
+            "id": sid,
+            "name": f"{name} + 自定义",
+            "prompt": f"{base_prompt}, {custom}",
+            "negative": negative,
+            "source": "custom",
+        }
+
+    return {
+        "id": sid,
+        "name": name,
+        "prompt": base_prompt,
+        "negative": negative,
+        "source": "curated" if get_curated(sid) else "library",
+    }
+
+
+def compose_prompt(scene_prompt: str, style_prompt: str) -> str:
+    """画风前缀 + 主体描述。画风在前（模型对开头风格词更敏感）。"""
+    scene = (scene_prompt or "").strip().rstrip("，,。. ")
+    style = (style_prompt or "").strip().rstrip("，,。. ")
+    if not style:
+        return scene
+    if not scene:
+        return style
+    return f"{style}, {scene}"
+
+
+def already_styled(prompt: str, style_prompt: str, *, probe: int = 40) -> bool:
+    """判断提示词里是否已经带了这段画风前缀。
+
+    用途：分镜规划阶段（planner）可能已经把画风写进 `image_prompt`。
+    出图阶段如果无脑再拼一次，提示词里会出现两段相同的风格描述 ——
+    模型会加重它，画面风格过冲（实测过：色彩会明显偏灰、材质过锐）。
+
+    只比前 40 个字符：完整比对会因为标点/分隔符差异误判，
+    而前 40 字符足够区分不同风格。
+    """
+    head = (style_prompt or "").strip()[:probe]
+    if not head:
+        return False
+    return head in (prompt or "")

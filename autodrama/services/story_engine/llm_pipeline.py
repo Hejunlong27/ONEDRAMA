@@ -499,12 +499,19 @@ class StoryPipeline:
         source_note: str = "",
         default_shot_duration: float = 4.0,
         on_chapter_error: str = "raise",
+        embed_style: bool = False,
     ) -> StoryPackage:
         """跑完整条流水线。
 
         Args:
             on_chapter_error: "raise" 立即失败；"skip" 跳过该章继续（规范 §4.2
                 「失败时仅重做当前阶段」的宽松模式，便于先看整体）
+            embed_style: 是否把画风前缀写进 `image_prompt`。
+
+                **默认 False**（与历史行为相反，这是刻意的）：画风改由出图阶段
+                合成。原因是分镜分析要花 LLM 的钱和大几十秒，而换画风只是想重出图 ——
+                把画风烧进 story.json，换一次画风就得重跑 analyze。留空则出图阶段
+                拿 `settings.style` 现拼，改设置即可生效。
         """
         analysis = self.stage1_analyze(source_text)
         adapted = self.stage2_adapt(analysis)
@@ -605,12 +612,14 @@ class StoryPipeline:
             )
 
         # ---- S5 镜头规划（纯算法，不再消耗 token）
-        try:
-            from autodrama.core.config import Settings as _S
+        style_key: str | None = None
+        if embed_style:
+            try:
+                from autodrama.core.config import Settings as _S
 
-            style_key: str | None = _S().default_style_key or None
-        except Exception:  # noqa: BLE001 - 配置读不到就不加画风前缀
-            style_key = None
+                style_key = _S().default_style_key or None
+            except Exception:  # noqa: BLE001 - 配置读不到就不加画风前缀
+                style_key = None
 
         shots: dict[str, list[ShotPlan]] = {}
         all_shots: list[ShotPlan] = []

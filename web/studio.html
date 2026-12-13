@@ -220,6 +220,9 @@ button { cursor: pointer; border: none; background: none; }
 .btn:active { transform: scale(.97); }
 .btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .btn:disabled { opacity: .4; cursor: not-allowed; }
+/* 不让按钮参与压缩、不让中文换行：窄容器里中文按钮会被压成一条竖线，
+   截图里看起来像乱码方块（实测：方案表的「删」、镜头卡的「重做」）。 */
+.btn { white-space: nowrap; flex: none; }
 
 .btn-primary {
   background: var(--gold); color: #171203; border-color: transparent;
@@ -491,6 +494,107 @@ input[type="range"]::-webkit-slider-thumb {
 }
 .fadein { animation: rise 320ms var(--ease) both; }
 
+/* ------------------------------------------------ 状态：需重跑（琥珀，不是红） */
+.nav-state.stale { background: var(--gold-dim); }
+.chip-stale { color: var(--gold); border-color: rgba(232,180,74,.3); background: rgba(232,180,74,.06); }
+
+/* ------------------------------------------------ 方案预览 */
+.stat-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: var(--s3);
+}
+.stat {
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r-md); padding: var(--s3) var(--s4);
+}
+.stat-k { font-size: 11px; color: var(--text-3); letter-spacing: .04em; }
+.stat-v {
+  font-family: var(--font-num); font-size: 21px; font-weight: 600;
+  margin-top: 2px; letter-spacing: -0.01em;
+}
+.stat-v small { font-size: 11.5px; color: var(--text-3); font-weight: 400; margin-left: 2px; }
+.stat-v.warn { color: var(--gold); }
+.stat-v.bad { color: var(--red); }
+
+.warn-list { display: flex; flex-direction: column; gap: var(--s2); }
+.warn-item {
+  display: flex; gap: var(--s2); align-items: flex-start;
+  padding: var(--s3) var(--s4); border-radius: var(--r-md);
+  font-size: 12.5px; line-height: 1.65;
+  border-left: 2px solid var(--line-strong);
+  background: var(--surface-2); color: var(--text-2);
+}
+.warn-item.warn { border-left-color: var(--gold); }
+.warn-item.error { border-left-color: var(--red); color: #ffc9c4; }
+.warn-item.info { border-left-color: var(--cyan); }
+.warn-item .wtag {
+  font-family: var(--font-num); font-size: 10.5px; flex: none;
+  padding: 0 5px; border-radius: 3px; margin-top: 1px;
+  background: rgba(255,255,255,.06); color: var(--text-3);
+}
+
+.ep-strip { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.ep-chip {
+  display: inline-flex; align-items: center; gap: var(--s2);
+  padding: var(--s2) var(--s3); border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--surface-2);
+  font-size: 12px; color: var(--text-2);
+}
+.ep-chip b { font-family: var(--font-num); color: var(--text); }
+.ep-chip.on { border-color: var(--gold); color: var(--gold); background: var(--gold-ghost); }
+
+/* 方案镜头表：行内编辑，长表要能滚 */
+.plan-table { max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+.plan-table input[type="number"] { height: 28px; padding: 0 var(--s2); font-family: var(--font-num); font-size: 12px; }
+.plan-table .txt {
+  width: 100%; background: transparent; border: 1px solid transparent;
+  border-radius: var(--r-sm); padding: 3px 6px; font-size: 12.5px;
+  line-height: 1.6; resize: vertical; min-height: 30px;
+}
+.plan-table .txt:hover { border-color: var(--line); }
+.plan-table .txt:focus { border-color: var(--gold-dim); background: var(--surface-2); }
+.plan-table td { padding: 6px var(--s2); }
+.plan-table tr.del td { opacity: .35; text-decoration: line-through; }
+.pager { display: flex; align-items: center; gap: var(--s2); font-size: 12px; color: var(--text-3); }
+
+/* ------------------------------------------------ 画风选择 */
+.style-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--s3); }
+.style-card {
+  text-align: left; padding: var(--s3) var(--s4);
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r-md); transition: all 150ms var(--ease);
+}
+.style-card:hover { border-color: var(--line-strong); }
+.style-card.on { border-color: var(--gold); background: var(--gold-ghost); }
+.style-name { display: block; font-size: 13.5px; font-weight: 600; }
+.style-card.on .style-name { color: var(--gold); }
+.style-note { display: block; font-size: 11px; color: var(--text-3); margin-top: 3px; line-height: 1.5; }
+.style-group {
+  display: inline-block; font-family: var(--font-num); font-size: 10px;
+  color: var(--text-3); border: 1px solid var(--line-strong);
+  border-radius: 3px; padding: 0 4px; margin-top: var(--s2);
+}
+
+/* 顶栏「下一步」 */
+.next-hint {
+  display: inline-flex; align-items: center; gap: var(--s2);
+  font-size: 12.5px; color: var(--text-3);
+}
+.next-hint b { color: var(--gold); font-weight: 600; }
+
+/* 单镜重生成按钮 */
+.shot-bar .re {
+  margin-left: auto; height: 20px; padding: 0 8px; white-space: nowrap; flex: none;
+  border-radius: 4px; font-size: 10.5px; color: var(--text-3);
+  border: 1px solid transparent;
+}
+.shot-bar .re:hover { color: var(--gold); border-color: rgba(232,180,74,.4); background: var(--gold-ghost); }
+.shot-bar .ep {
+  font-family: var(--font-num); font-size: 10px;
+  padding: 0 4px; border-radius: 3px;
+  background: rgba(62,207,207,.1); color: var(--cyan);
+}
+
 /* toast */
 .toast-host {
   position: fixed; right: var(--s5); bottom: var(--s5);
@@ -543,6 +647,7 @@ input[type="range"]::-webkit-slider-thumb {
         <div class="sub" id="stageSub">把小说原文交给流水线</div>
       </div>
       <div class="topbar-spacer"></div>
+      <span class="next-hint" id="nextHint"></span>
       <button class="btn btn-sm btn-ghost" id="btnRefresh">刷新状态</button>
     </div>
     <div class="stage"><div class="stage-inner" id="view"></div></div>
@@ -589,10 +694,16 @@ function toast(msg, isErr = false) {
    ------------------------------------------------------------ */
 const MODULES = [
   {
-    key: 'import', name: '小说导入', hint: '原文 · 章节切分',
+    key: 'import', name: '小说导入', hint: '原文 · 分析',
     title: '小说导入', sub: '把小说原文交给流水线',
-    brief: '支持粘贴或拖入 <b>.txt / .md</b>。少于 <b>200 字</b>无法分析——故事引擎需要足够的上下文才能切出分镜。',
+    brief: '支持粘贴或拖入 <b>.txt / .md</b>。少于 <b>200 字</b>无法分析——故事引擎需要足够的上下文才能切出分镜。分析完成后先去<b>方案预览</b>看时长与预算，再往下走。',
     stages: ['ingest', 'analyze'],
+  },
+  {
+    key: 'plan', name: '方案预览', hint: '分集 · 时长 · 预算',
+    title: '方案预览', sub: '先看清要做成什么，再动手',
+    brief: '这一页<b>不花一分钱 GPU</b>：把分镜换算成集数、总时长、工时和占盘。不满意的地方可以直接改——改时长、改解说词、改画面提示词、删镜头，改完保存即生效。',
+    stages: ['plan'],
   },
   {
     key: 'assets', name: '资产提取', hint: '角色 · 台词 · 音色',
@@ -624,10 +735,16 @@ const MODULES = [
     brief: '字幕默认压在画面 <b>6:4</b> 分界处（下方 40% 的顶边）。可以直接拖到想要的位置，改完点渲染。',
     stages: ['render'],
   },
+  {
+    key: 'settings', name: '项目设置', hint: '尺寸 · 画风 · 分集',
+    title: '项目设置', sub: '视频尺寸、画面风格、分集与导出方式',
+    brief: '这里的设置是<b>整片级</b>的：改一次，后面所有镜头都按它跑。画风改完<b>不需要重跑分析</b>，直接重出图即可。',
+    stages: [],
+  },
 ];
 
 const STAGE_LABEL = {
-  ingest: '导入原文', analyze: '分析小说', cast: '角色识别', script: '解说稿',
+  ingest: '导入原文', analyze: '分析小说', plan: '制作方案', cast: '角色识别', script: '解说稿',
   segment: '拆句', images: '首帧出图', videos: '视频生成', voices: '音色设计',
   tts: '逐句配音', render: '渲染成片',
 };
@@ -658,6 +775,19 @@ const S = {
   busy: {},
   sub: { anchor_x: 0.5, anchor_y: 0.6, font: 'Microsoft YaHei', size: 62 },
   resKey: '1088p',
+  // 方案预览：草稿在内存里改，点保存才落盘（避免每敲一个字都发请求）
+  plan: null,
+  planDraft: null,
+  planPage: 0,
+  planEp: 'all',        // 方案表按集筛选：'all' 或集号
+  styles: null,         // {default, presets[], library{}}
+  workflows: null,
+  styleId: '',
+  stylePrompt: '',
+  libraryHits: [],
+  // 长片动辄上千镜，一页全渲染会把浏览器拖死（内存 + 1300 个 img 请求）
+  visualPage: 0,
+  visualEp: 'all',
 };
 
 /* ============================================================
@@ -669,9 +799,13 @@ function renderNav() {
     const st = m.stages.map((s) => stages[s] || {}).reduce((acc, cur) => {
       if (cur.status === 'failed') return { status: 'failed' };
       if (cur.status === 'running') return { status: 'running' };
-      if (acc.status !== 'failed' && acc.status !== 'running' && cur.status === 'done') return { status: 'done' };
+      // stale（过期）优先级低于 failed/running、高于 done：改过方案后下游都要重跑，
+      // 但那是「该重跑」，不是「坏了」。用同一颗点表达会让用户误以为出故障。
+      if (cur.status === 'stale') return { status: 'stale' };
+      if (acc.status !== 'failed' && acc.status !== 'running' && acc.status !== 'stale' && cur.status === 'done') return { status: 'done' };
       return acc;
-    }, { status: 'pending' });
+    }, { status: m.stages.length ? 'pending' : 'none' });
+    const dot = st.status === 'none' ? '' : `<span class="nav-state ${st.status}" title="${STATUS_TEXT[st.status] || ''}"></span>`;
     return `
       <button class="nav-item ${S.module === m.key ? 'active' : ''}" data-mod="${m.key}">
         <span class="nav-idx">${String(i + 1).padStart(2, '0')}</span>
@@ -679,7 +813,7 @@ function renderNav() {
           <span class="nav-name">${esc(m.name)}</span>
           <span class="nav-hint">${esc(m.hint)}</span>
         </span>
-        <span class="nav-state ${st.status === 'done' ? 'done' : st.status === 'running' ? 'running' : st.status === 'failed' ? 'failed' : ''}"></span>
+        ${dot}
       </button>`;
   }).join('');
   $('nav').querySelectorAll('.nav-item').forEach((el) => {
@@ -687,9 +821,13 @@ function renderNav() {
   });
 }
 
+const STATUS_TEXT = { done: '已完成', running: '进行中', failed: '失败', stale: '设置已变，需重跑', pending: '未开始' };
+
 /* ============================================================
    工具
    ============================================================ */
+const briefOf = (key) => (MODULES.find((m) => m.key === key) || {}).brief || '';
+
 const fmtTime = (sec) => {
   const s = Number(sec || 0);
   const m = Math.floor(s / 60);
@@ -705,7 +843,21 @@ function stageChip(st) {
   if (!st || !st.status || st.status === 'pending') return '<span class="chip">未开始</span>';
   if (st.status === 'running') return '<span class="chip chip-run">进行中</span>';
   if (st.status === 'failed') return '<span class="chip chip-err">失败</span>';
+  if (st.status === 'stale') return '<span class="chip chip-stale">需重跑</span>';
   return '<span class="chip chip-done">已完成</span>';
+}
+
+/* 下一步该干什么：按阶段顺序找第一个没完成的，映射到它所在的模块。
+   使用者做片子是线性的，不该每次都自己判断「现在轮到哪一步」。 */
+function nextStep() {
+  const stages = S.project?.stages || {};
+  for (const key of ['ingest', 'analyze', 'plan', 'cast', 'script', 'segment', 'videos', 'voices', 'tts', 'render']) {
+    const rec = stages[key] || {};
+    if (rec.status === 'done') continue;
+    const mod = MODULES.find((m) => m.stages.includes(key));
+    return { stage: key, label: STAGE_LABEL[key] || key, module: mod?.key || 'import', status: rec.status || 'pending' };
+  }
+  return null;
 }
 
 /* 跑一个阶段，并通过 SSE 跟进度。返回 Promise，完成即 resolve。 */
@@ -746,6 +898,7 @@ function renderView() {
   const mod = MODULES.find((m) => m.key === S.module) || MODULES[0];
   $('stageTitle').textContent = mod.title;
   $('stageSub').textContent = mod.sub;
+  renderNextHint();
   if (!S.slug) {
     $('view').innerHTML = `<div class="card"><div class="empty">
       还没有项目。左侧下拉框里没有可选项目时，先在下方的输入框里建一个。<br /><br />
@@ -758,6 +911,26 @@ function renderView() {
   if (VIEW_HOOKS[mod.key]) VIEW_HOOKS[mod.key]();
 }
 
+/* 顶栏的「下一步」：直接点就能到那个模块。
+   流水线是线性的，用户每做完一步都要自己回想「然后呢」，这里替他想。 */
+function renderNextHint() {
+  const host = $('nextHint');
+  if (!host) return;
+  const next = S.slug ? nextStep() : null;
+  if (!next) { host.innerHTML = ''; return; }
+  const mod = MODULES.find((m) => m.key === next.module);
+  const isHere = next.module === S.module;
+  host.innerHTML = isHere
+    ? `下一步：<b>${esc(next.label)}</b>`
+    : `<button class="btn btn-ghost btn-sm" id="btnNextStep">下一步：<b style="color:var(--gold)">${esc(next.label)}</b> →</button>`;
+  const btn = $('btnNextStep');
+  if (btn) btn.onclick = () => {
+    S.module = next.module;
+    history.replaceState(null, '', `#/${S.module}/${encodeURIComponent(S.slug)}`);
+    renderNav(); renderView();
+  };
+}
+
 const VIEWS = {};
 const VIEW_HOOKS = {};
 
@@ -768,7 +941,7 @@ VIEWS.import = () => {
   const st = S.project?.stages?.ingest || {};
   const an = S.project?.stages?.analyze || {};
   return `
-    <div class="brief">${MODULES[0].brief}</div>
+    <div class="brief">${briefOf('import')}</div>
 
     <div class="card fadein">
       <div class="card-head"><h2>原文</h2>
@@ -833,7 +1006,229 @@ VIEW_HOOKS.import = () => {
 };
 
 /* ============================================================
-   ② 资产提取
+   ② 方案预览（先算再干）
+   ============================================================ */
+const PLAN_PAGE_SIZE = 40;
+
+VIEWS.plan = () => {
+  const st = S.project?.stages?.plan || {};
+  const an = S.project?.stages?.analyze || {};
+  const plan = S.plan;
+
+  if (!plan) {
+    const ready = an.status === 'done' || an.status === 'stale';
+    return `
+      <div class="brief">${briefOf('plan')}</div>
+      <div class="card fadein">
+        <div class="card-head"><h2>还没有方案</h2><span class="note">${stageChip(st)}</span></div>
+        <div class="empty" style="text-align:left;padding:0 0 var(--s4)">
+          ${ready
+            ? '分镜已经有了。点下面生成方案——这一步只做计算，几秒钟，不花 GPU。'
+            : '方案依赖分镜。先回到「小说导入」把原文分析成<b>分镜</b>，再回来。'}
+        </div>
+        <div class="row">
+          <button class="btn btn-primary" id="btnPlan" ${ready ? '' : 'disabled'}>生成方案</button>
+          <span class="row-end">${stageChip(an)}</span>
+        </div>
+        <div class="progress"><i id="bar-plan"></i></div>
+        <div class="hint" id="msg-plan"></div>
+      </div>`;
+  }
+
+  const est = plan.estimate || {};
+  const warn = plan.warnings || [];
+  const shots = S.planDraft || [];
+  const alive = shots.filter((s) => !s._deleted);
+  const eps = plan.episodes || [];
+  const filter = S.planEp;
+  const pool = filter === 'all' ? alive : alive.filter((s) => String(s.episode_no) === String(filter));
+  const pages = Math.max(1, Math.ceil(pool.length / PLAN_PAGE_SIZE));
+  const page = Math.min(S.planPage, pages - 1);
+  const rows = pool.slice(page * PLAN_PAGE_SIZE, page * PLAN_PAGE_SIZE + PLAN_PAGE_SIZE);
+
+  const stat = (k, v, unit = '', cls = '') => `
+    <div class="stat"><div class="stat-k">${k}</div>
+      <div class="stat-v ${cls}">${v}${unit ? `<small>${unit}</small>` : ''}</div></div>`;
+
+  return `
+    <div class="brief">${briefOf('plan')}</div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>总览</h2>
+        <span class="note">${esc(plan.title || S.project?.title || '')} · ${esc(plan.target?.style_name || '—')}</span></div>
+      <div class="stat-grid">
+        ${stat('集数', est.episodes ?? eps.length, '集')}
+        ${stat('镜头', est.shots ?? alive.length, '个')}
+        ${stat('总时长', est.total_minutes ?? 0, '分钟')}
+        ${stat('预计 GPU', est.gpu_hours_total ?? 0, '小时', (est.gpu_hours_total || 0) > 24 ? 'warn' : '')}
+        ${stat('占盘', est.disk_with_work_gb ?? 0, 'GB（含中间产物）')}
+        ${stat('分辨率', (est.resolution || '').replace('x', ' × '), '', '')}
+      </div>
+      <div class="hint" style="margin-top:var(--s3)">
+        估算口径：旁白 <b>3.2 字/秒</b>、单张出图 73 s、单句配音 10.5 s、
+        视频 ${est.resolution_key || ''} ${est.video_rate_measured ? '实测' : '插值'}
+        ${est.video_rate_measured ? '' : '（未实测，仅按像素比推算）'}。
+        其中 <b>${est.fixed_overhead_hours ?? 0} 小时</b>是每镜的模型加载固定开销——
+        镜头越多，这笔开销占比越大。
+      </div>
+    </div>
+
+    ${warn.length ? `<div class="card fadein">
+      <div class="card-head"><h2>开工前先看这几条</h2></div>
+      <div class="warn-list">${warn.map((w) => `
+        <div class="warn-item ${esc(w.level)}">
+          <span class="wtag">${w.level === 'error' ? '阻断' : w.level === 'warn' ? '注意' : '提示'}</span>
+          <span>${esc(w.message)}</span>
+        </div>`).join('')}</div>
+    </div>` : ''}
+
+    <div class="card fadein">
+      <div class="card-head"><h2>分集</h2>
+        <span class="note">点一集只看它</span></div>
+      <div class="ep-strip">
+        <button class="ep-chip ${filter === 'all' ? 'on' : ''}" data-ep="all">全部 <b>${alive.length}</b> 镜</button>
+        ${eps.map((e) => {
+          const n = alive.filter((s) => String(s.episode_no) === String(e.no)).length;
+          return `<button class="ep-chip ${String(filter) === String(e.no) ? 'on' : ''}" data-ep="${e.no}">
+            第 <b>${e.no}</b> 集 · ${n} 镜 · ${(e.seconds / 60).toFixed(1)} 分</button>`;
+        }).join('')}
+      </div>
+    </div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>镜头表</h2>
+        <span class="note">时长、解说词、画面提示词都能改</span></div>
+      <div class="row" style="margin-bottom:var(--s3)">
+        <button class="btn btn-primary btn-sm" id="btnPlanSave">保存并应用</button>
+        <button class="btn btn-sm" id="btnPlan" >重新生成</button>
+        <span class="pager row-end">
+          <button class="btn btn-ghost btn-sm" id="planPrev" ${page <= 0 ? 'disabled' : ''}>上一页</button>
+          <span>${page + 1} / ${pages}</span>
+          <button class="btn btn-ghost btn-sm" id="planNext" ${page >= pages - 1 ? 'disabled' : ''}>下一页</button>
+        </span>
+      </div>
+      <div class="progress"><i id="bar-plan"></i></div>
+      <div class="hint" id="msg-plan" style="margin-bottom:var(--s3)"></div>
+
+      <div class="plan-table">
+        <table class="table">
+          <thead><tr>
+            <th style="width:42px">#</th><th style="width:52px">集</th>
+            <th style="width:66px">时长秒</th><th style="width:64px">节奏</th>
+            <th style="width:36%">解说词</th><th>画面提示词</th><th style="width:76px">操作</th>
+          </tr></thead>
+          <tbody>${rows.map((s) => `
+            <tr class="${s._deleted ? 'del' : ''}" data-sid="${esc(s.shot_id)}">
+              <td class="num">${esc(s.shot_id.replace('shot_', ''))}</td>
+              <td><input type="number" min="1" step="1" value="${s.episode_no ?? 1}"
+                    data-f="episode_no" style="width:44px" /></td>
+              <td><input type="number" min="0.5" step="0.1" value="${s.seconds ?? ''}"
+                    data-f="seconds" style="width:52px" /></td>
+              <td class="num" style="font-size:11px">${esc(s.pacing || '')}</td>
+              <td><textarea class="txt" rows="2" data-f="narration" placeholder="（无解说词，可直接补）">${esc(s.narration || '')}</textarea></td>
+              <td><textarea class="txt" rows="2" data-f="image_prompt">${esc(s.image_prompt || '')}</textarea></td>
+              <td><button class="btn btn-ghost btn-sm" data-act="del"
+                  title="${s._deleted ? '恢复这一镜' : '删掉这一镜'}"
+                  style="font-size:13px;padding:0 8px">${s._deleted ? '↺' : '✕'}</button></td>
+            </tr>`).join('')}</tbody>
+        </table>
+      </div>
+      <div class="hint" style="margin-top:var(--s3)">
+        删掉的镜头不会出现在成片里。改了时长会重算集数，<b>保存后</b>下游阶段会标记为「需重跑」。
+      </div>
+    </div>`;
+};
+
+VIEW_HOOKS.plan = () => {
+  const plan = S.plan;
+  if ($('btnPlan')) {
+    $('btnPlan').onclick = async () => {
+      try {
+        S.planDraft = null;
+        await runStage('plan');
+        S.plan = await api(`/api/projects/${encodeURIComponent(S.slug)}/plan`).catch(() => null);
+        S.planDraft = S.plan ? JSON.parse(JSON.stringify(S.plan.shots || [])) : null;
+        S.planPage = 0;
+        toast('方案已生成');
+      } catch (err) { toast(String(err.message || err), true); }
+      renderNav(); renderView();
+    };
+  }
+  if (!plan) return;
+
+  // 集筛选
+  document.querySelectorAll('.ep-chip').forEach((el) => {
+    el.onclick = () => { S.planEp = el.dataset.ep; S.planPage = 0; renderView(); };
+  });
+
+  // 行内编辑：事件委托，避免给上千个输入框各绑一次
+  const table = document.querySelector('.plan-table');
+  if (table) {
+    const locate = (node) => {
+      const tr = node.closest('tr');
+      if (!tr) return null;
+      const sid = tr.dataset.sid;
+      return S.planDraft.find((s) => s.shot_id === sid) || null;
+    };
+    table.addEventListener('input', (e) => {
+      const f = e.target.dataset.f;
+      if (!f) return;
+      const shot = locate(e.target);
+      if (!shot) return;
+      shot[f] = f === 'episode_no' || f === 'seconds' ? Number(e.target.value) : e.target.value;
+    });
+    table.addEventListener('click', (e) => {
+      const act = e.target.dataset.act;
+      if (act !== 'del') return;
+      const shot = locate(e.target);
+      if (!shot) return;
+      shot._deleted = !shot._deleted;
+      renderView();
+    });
+  }
+
+  if ($('planPrev')) $('planPrev').onclick = () => { S.planPage = Math.max(0, S.planPage - 1); renderView(); };
+  if ($('planNext')) $('planNext').onclick = () => { S.planPage += 1; renderView(); };
+
+  if ($('btnPlanSave')) {
+    $('btnPlanSave').onclick = async () => {
+      const btn = $('btnPlanSave');
+      btn.disabled = true; btn.textContent = '保存中…';
+      try {
+        // 只把活着的镜头交给后端：删掉的镜头不出现在 shots 里，就是删除语义
+        const alive = (S.planDraft || []).filter((s) => !s._deleted).map((s) => {
+          const copy = { ...s };
+          delete copy._deleted;
+          return copy;
+        });
+        const payload = { ...S.plan, shots: alive };
+        // 分了集就要重算 episodes，否则「第 3 集 0 镜」会留在界面上
+        const eps = {};
+        for (const s of alive) {
+          const no = Number(s.episode_no) || 1;
+          eps[no] = eps[no] || { no, shot_ids: [], seconds: 0 };
+          eps[no].shot_ids.push(s.shot_id);
+          eps[no].seconds = Number((eps[no].seconds + (Number(s.seconds) || 0)).toFixed(2));
+        }
+        payload.episodes = Object.values(eps).sort((a, b) => a.no - b.no).map((e) => ({
+          ...e, title: `第 ${e.no} 集`, minutes: Number((e.seconds / 60).toFixed(2)),
+        }));
+        await api(`/api/projects/${encodeURIComponent(S.slug)}/plan`, {
+          method: 'POST', body: JSON.stringify(payload),
+        });
+        S.plan = await api(`/api/projects/${encodeURIComponent(S.slug)}/plan`);
+        S.planDraft = JSON.parse(JSON.stringify(S.plan.shots || []));
+        await refreshProject();
+        toast(`已应用：${alive.length} 镜 / ${payload.episodes.length} 集`);
+      } catch (err) { toast(String(err.message || err), true); }
+      finally { btn.disabled = false; btn.textContent = '保存并应用'; }
+      renderNav(); renderView();
+    };
+  }
+};
+
+/* ============================================================
+   ③ 资产提取
    ============================================================ */
 VIEWS.assets = () => {
   const cast = S.project?.stages?.cast || {};
@@ -845,7 +1240,7 @@ VIEWS.assets = () => {
   const lines = S.castData?.lines || [];
 
   return `
-    <div class="brief">${MODULES[1].brief}</div>
+    <div class="brief">${briefOf('assets')}</div>
 
     <div class="card fadein">
       <div class="card-head"><h2>角色</h2>
@@ -917,7 +1312,7 @@ VIEW_HOOKS.assets = () => {
 VIEWS.voice = () => {
   const st = S.project?.stages?.voices || {};
   return `
-    <div class="brief">${MODULES[2].brief}</div>
+    <div class="brief">${briefOf('voice')}</div>
 
     <div class="card fadein">
       <div class="card-head"><h2>音色库</h2><span class="note">${S.voices.length} 条</span></div>
@@ -988,16 +1383,25 @@ VIEW_HOOKS.voice = () => {
 /* ============================================================
    ④ 画面制作
    ============================================================ */
+const VISUAL_PAGE_SIZE = 48;
+
 VIEWS.visual = () => {
   const imgs = S.project?.stages?.images || {};
   const vids = S.project?.stages?.videos || {};
-  const shots = S.shots || [];
+  const allShots = S.shots || [];
+  const eps = S.plan?.episodes || [];
+  const filter = S.visualEp;
+  const pool = filter === 'all' ? allShots : allShots.filter((x) => String(x.episode_no) === String(filter));
+  const pages = Math.max(1, Math.ceil(pool.length / VISUAL_PAGE_SIZE));
+  const page = Math.min(S.visualPage, pages - 1);
+  const shots = pool.slice(page * VISUAL_PAGE_SIZE, page * VISUAL_PAGE_SIZE + VISUAL_PAGE_SIZE);
 
   return `
-    <div class="brief">${MODULES[3].brief}</div>
+    <div class="brief">${briefOf('visual')}</div>
 
     <div class="card fadein">
-      <div class="card-head"><h2>分辨率</h2><span class="note">决定单条视频的生成耗时</span></div>
+      <div class="card-head"><h2>分辨率与画风</h2>
+        <span class="note">${esc(S.project?.settings?.style_id || '')}</span></div>
       <div class="res-grid">
         ${RESOLUTIONS.map((r) => `
           <button class="res ${S.resKey === r.key ? 'on' : ''}" data-res="${r.key}">
@@ -1009,14 +1413,28 @@ VIEWS.visual = () => {
             <div class="res-px" style="margin-top:4px">${esc(r.note)}</div>
           </button>`).join('')}
       </div>
-      <div class="hint" style="margin-top:var(--s3)">
-        耗时按「每秒成片」计。3 秒镜头：480p ≈ 65 s，1088p ≈ 365 s。
+      <div class="row" style="margin-top:var(--s3)">
+        <span class="hint" style="margin:0">
+          耗时按「每秒成片」计。3 秒镜头：480p ≈ 65 s，1088p ≈ 365 s。
+        </span>
+        <button class="btn btn-ghost btn-sm row-end" id="btnToSettings">改画风 →</button>
       </div>
     </div>
 
     <div class="card fadein">
       <div class="card-head"><h2>镜头</h2>
-        <span class="note" id="shotNote">${shots.length} 个镜头</span></div>
+        <span class="note" id="shotNote">${pool.length} 个镜头${pool.length !== allShots.length ? ` / 共 ${allShots.length}` : ''}</span></div>
+      ${allShots.length > VISUAL_PAGE_SIZE ? `<div class="row" style="margin-bottom:var(--s3)">
+        <div class="ep-strip">
+          <button class="ep-chip ${filter === 'all' ? 'on' : ''}" data-vep="all">全部 <b>${allShots.length}</b></button>
+          ${eps.map((e) => `<button class="ep-chip ${String(filter) === String(e.no) ? 'on' : ''}" data-vep="${e.no}">E<b>${e.no}</b></button>`).join('')}
+        </div>
+        <span class="pager row-end">
+          <button class="btn btn-ghost btn-sm" id="vPrev" ${page <= 0 ? 'disabled' : ''}>上一页</button>
+          <span>${page + 1} / ${pages}</span>
+          <button class="btn btn-ghost btn-sm" id="vNext" ${page >= pages - 1 ? 'disabled' : ''}>下一页</button>
+        </span>
+      </div>` : ''}
       <div class="row" style="margin-bottom:var(--s4)">
         <button class="btn btn-primary btn-sm" id="btnImages">生成首帧</button>
         <button class="btn btn-sm" id="btnVideos" ${imgs.status === 'done' ? '' : 'disabled'}>生成视频</button>
@@ -1033,8 +1451,13 @@ VIEWS.visual = () => {
             <img src="${fileUrl('images/' + s.shot_id + '.png')}" alt=""
                  onerror="this.style.display='none';this.parentNode.innerHTML='<span class=ph>无首帧</span>'" />
           </div>
-          <div class="shot-bar"><span class="idx">${esc(s.shot_id.replace('shot_', ''))}</span>
-            <span style="margin-left:auto">${s.duration ? s.duration + 's' : ''}</span></div>
+          <div class="shot-bar">
+            <span class="idx">${esc(s.shot_id.replace('shot_', ''))}</span>
+            ${s.episode_no ? `<span class="ep">E${s.episode_no}</span>` : ''}
+            <span style="margin-left:auto">${s.duration ? s.duration + 's' : ''}</span>
+            <button class="re" data-re="${esc(s.shot_id)}" title="重做这一镜（删掉产物，重跑时重新生成）"
+                    style="font-size:12px">↻</button>
+          </div>
         </div>`).join('')}</div>`
         : '<div class="empty">还没有分镜数据。</div>'}
     </div>`;
@@ -1044,16 +1467,41 @@ VIEW_HOOKS.visual = () => {
   document.querySelectorAll('.res').forEach((el) => {
     el.onclick = async () => {
       S.resKey = el.dataset.res;
-      const r = RESOLUTIONS.find((x) => x.key === S.resKey);
       try {
+        // 走 resolution 预设：后端会一次把 width/height/video_size 三个都对好，
+        // 只传 video_size 会出现「生成 480、成片 1088」的错配。
         await api(`/api/projects/${encodeURIComponent(S.slug)}/settings`, {
           method: 'POST',
-          body: JSON.stringify({ video_size: `${r.w}x${r.h}` }),
+          body: JSON.stringify({ resolution: S.resKey }),
         });
+        await refreshProject();
         renderView();
       } catch (err) { toast(String(err.message || err), true); }
     };
   });
+  if ($('btnToSettings')) $('btnToSettings').onclick = () => { S.module = 'settings'; renderNav(); renderView(); };
+  document.querySelectorAll('[data-vep]').forEach((el) => {
+    el.onclick = () => { S.visualEp = el.dataset.vep; S.visualPage = 0; renderView(); };
+  });
+  if ($('vPrev')) $('vPrev').onclick = () => { S.visualPage = Math.max(0, S.visualPage - 1); renderView(); };
+  if ($('vNext')) $('vNext').onclick = () => { S.visualPage += 1; renderView(); };
+
+  // 单镜重做：删产物 → 立刻跑该阶段（阶段会跳过其余已有文件，只补这一镜）
+  document.querySelectorAll('[data-re]').forEach((el) => {
+    el.onclick = async () => {
+      const sid = el.dataset.re;
+      el.disabled = true; el.textContent = '…';
+      try {
+        await api(`/api/projects/${encodeURIComponent(S.slug)}/shots/${encodeURIComponent(sid)}/invalidate`, {
+          method: 'POST', body: JSON.stringify({ kinds: ['image', 'video'] }),
+        });
+        await runStage('images');
+        toast(`${sid} 已重新出图`);
+      } catch (err) { toast(String(err.message || err), true); }
+      finally { el.disabled = false; el.textContent = '↻'; }
+    };
+  });
+
   $('btnImages').onclick = async () => {
     try { await runStage('images'); toast('首帧已生成'); }
     catch (err) { toast(String(err.message || err), true); }
@@ -1074,7 +1522,7 @@ VIEWS.audio = () => {
   const segs = tl?.segments || [];
 
   return `
-    <div class="brief">${MODULES[4].brief}</div>
+    <div class="brief">${briefOf('audio')}</div>
 
     <div class="card fadein">
       <div class="card-head"><h2>配音</h2>
@@ -1128,13 +1576,223 @@ VIEW_HOOKS.audio = () => {
 };
 
 /* ============================================================
-   ⑥ 拼接导出（含字幕拖拽）
+   ⑦ 项目设置（尺寸 · 画风 · 分集 · 导出）
+   ============================================================ */
+VIEWS.settings = () => {
+  const st = S.project?.settings || {};
+  const presets = S.styles?.presets || [];
+
+  return `
+    <div class="brief">${briefOf('settings')}</div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>视频尺寸</h2>
+        <span class="note">改动会影响视频生成的耗时与成片规格</span></div>
+      <div class="res-grid">
+        ${RESOLUTIONS.map((r) => `
+          <button class="res ${S.resKey === r.key ? 'on' : ''}" data-res="${r.key}">
+            <div class="res-name">${r.label}
+              <span class="res-tag ${r.measured ? 'tag-measured' : 'tag-est'}">${r.measured ? '实测' : '插值'}</span>
+            </div>
+            <div class="res-px">${r.w} × ${r.h}</div>
+            <div class="res-speed">${r.speed}</div>
+            <div class="res-px" style="margin-top:4px">${esc(r.note)}</div>
+          </button>`).join('')}
+      </div>
+      <div class="hint" style="margin-top:var(--s3)">
+        宽高必须都是 <b>32 的倍数</b>（tela 硬要求）。手填 1080 会被自动对齐到 1088。
+        生成尺寸与成片尺寸是同一条设置——分家会出现「成片 1088 但素材 480」。
+      </div>
+      <div class="grid-2" style="margin-top:var(--s4)">
+        <div class="field">
+          <label>帧率</label>
+          <input type="number" id="stFps" min="12" max="60" step="1" value="${st.fps ?? 24}" />
+        </div>
+        <div class="field">
+          <label>手填宽高（可选）</label>
+          <input type="text" id="stWH" placeholder="例如 1088x1920" value="${esc(st.video_size || '')}" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>画面风格</h2>
+        <span class="note">${presets.length} 条精修预设${S.styles?.library?.available ? ` · 扩展库 ${S.styles.library.total} 条` : ''}</span></div>
+      <div class="style-grid">
+        ${presets.map((p) => `
+          <button class="style-card ${S.styleId === p.id ? 'on' : ''}" data-style="${esc(p.id)}">
+            <span class="style-name">${esc(p.name)}</span>
+            <span class="style-note">${esc(p.note || p.group)}</span>
+            <span class="style-group">${esc(p.group)}</span>
+          </button>`).join('')}
+      </div>
+
+      <div class="field" style="margin-top:var(--s5)">
+        <label>自定义补充（叠加在选中的风格之上）</label>
+        <textarea id="stStylePrompt" rows="3"
+          placeholder="例如：胶片颗粒感、低饱和冷调、24fps 手持微晃">${esc(S.stylePrompt || '')}</textarea>
+        <div class="hint">写具体视觉特征，别写风格名。「胶片颗粒 + 冷调低饱和」有效，「更高级一点」无效。</div>
+      </div>
+
+      <div class="field">
+        <label>扩展库检索（想找更特殊的风格时用）</label>
+        <div class="row">
+          <input type="text" id="stLibQ" placeholder="例如 cel-shading / 水墨 / ink" style="flex:1" />
+          <button class="btn btn-sm" id="btnLibSearch">搜索</button>
+        </div>
+        <div id="libHits" style="margin-top:var(--s2)"></div>
+      </div>
+    </div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>分集与导出</h2>
+        <span class="note">长篇才需要分集；分集后每集单独出片</span></div>
+      <div class="grid-3">
+        <div class="field">
+          <label>单集时长（分钟）</label>
+          <input type="number" id="stEpMin" min="0.5" max="60" step="0.5" value="${st.episode_minutes ?? 8}" />
+        </div>
+        <div class="field">
+          <label>导出方式</label>
+          <select id="stExport">
+            <option value="single" ${st.export_mode === 'single' ? 'selected' : ''}>整段（一个文件）</option>
+            <option value="episodes" ${st.export_mode === 'episodes' ? 'selected' : ''}>分集（每集一个文件）</option>
+            <option value="both" ${st.export_mode === 'both' ? 'selected' : ''}>两者都出</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>出图工作流</label>
+          <select id="stWorkflow">
+            ${(S.workflows?.images || []).map((w) =>
+              `<option value="${esc(w)}" ${st.image_workflow === w ? 'selected' : ''}>${esc(w)}</option>`).join('')
+              || '<option value="">（未发现工作流）</option>'}
+          </select>
+        </div>
+      </div>
+      <div class="hint">
+        单集时长只影响<b>分集切点</b>，不影响总时长。切集会避开镜头边界，不会把一镜劈成两半。
+      </div>
+    </div>
+
+    <div class="card fadein">
+      <div class="card-head"><h2>保存</h2>
+        <span class="note" id="settingsDirty">未改动</span></div>
+      <div class="row">
+        <button class="btn btn-primary" id="btnSaveSettings">保存设置</button>
+        <span class="row-end hint" style="margin:0">
+          改画风后<b>不用重跑分析</b>，直接去「画面制作」重出首帧即可。
+        </span>
+      </div>
+      <div class="hint" id="msg-settings" style="margin-top:var(--s2)"></div>
+    </div>`;
+};
+
+VIEW_HOOKS.settings = () => {
+  let dirty = false;
+  const markDirty = () => {
+    if (dirty) return;
+    dirty = true;
+    const el = $('settingsDirty');
+    if (el) { el.textContent = '有改动未保存'; el.style.color = 'var(--gold)'; }
+  };
+
+  document.querySelectorAll('.res').forEach((el) => {
+    el.onclick = () => {
+      S.resKey = el.dataset.res;
+      const r = RESOLUTIONS.find((x) => x.key === S.resKey);
+      $('stWH').value = `${r.w}x${r.h}`;
+      document.querySelectorAll('.res').forEach((x) => x.classList.toggle('on', x.dataset.res === S.resKey));
+      markDirty();
+    };
+  });
+
+  document.querySelectorAll('.style-card').forEach((el) => {
+    el.onclick = () => {
+      S.styleId = el.dataset.style;
+      document.querySelectorAll('.style-card').forEach((x) => x.classList.toggle('on', x.dataset.style === S.styleId));
+      markDirty();
+    };
+  });
+
+  $('stStylePrompt').oninput = (e) => { S.stylePrompt = e.target.value; markDirty(); };
+  $('stWH').oninput = markDirty;
+  $('stFps').oninput = markDirty;
+  $('stEpMin').oninput = markDirty;
+  $('stExport').onchange = markDirty;
+  $('stWorkflow').onchange = markDirty;
+
+  const renderHits = (hits) => {
+    const host = $('libHits');
+    if (!host) return;
+    host.innerHTML = hits.length
+      ? hits.map((h) => `<button class="ep-chip ${S.styleId === h.id ? 'on' : ''}" data-lib="${esc(h.id)}">
+          <b>${esc(h.name)}</b><span style="color:var(--text-3)">${esc(h.id)}</span></button>`).join('')
+      : '<div class="hint">没有命中。换个关键词，或直接用上面的精修预设。</div>';
+    host.querySelectorAll('[data-lib]').forEach((el) => {
+      el.onclick = () => {
+        S.styleId = el.dataset.lib;
+        S.libraryHits = hits;
+        renderView();
+        toast('已选中扩展库风格，记得保存');
+      };
+    });
+  };
+  if (S.libraryHits?.length) renderHits(S.libraryHits);
+
+  $('btnLibSearch').onclick = async () => {
+    const q = $('stLibQ').value.trim();
+    if (!q) return;
+    try {
+      S.libraryHits = await api(`/api/styles/search?q=${encodeURIComponent(q)}`);
+      renderHits(S.libraryHits);
+    } catch (err) { toast(String(err.message || err), true); }
+  };
+
+  $('btnSaveSettings').onclick = async () => {
+    const btn = $('btnSaveSettings');
+    btn.disabled = true; btn.textContent = '保存中…';
+    const body = {
+      resolution: S.resKey,
+      fps: Number($('stFps').value) || 24,
+      style_id: S.styleId,
+      style_prompt: $('stStylePrompt').value.trim(),
+      episode_minutes: Number($('stEpMin').value) || 8,
+      export_mode: $('stExport').value,
+      image_workflow: $('stWorkflow').value || undefined,
+    };
+    const wh = $('stWH').value.trim();
+    if (/^\d+x\d+$/i.test(wh)) {
+      const [w, h] = wh.toLowerCase().split('x').map(Number);
+      body.width = w; body.height = h;
+    }
+    try {
+      const state = await api(`/api/projects/${encodeURIComponent(S.slug)}/settings`, {
+        method: 'POST', body: JSON.stringify(body),
+      });
+      const aligned = state.settings?._aligned_from;
+      dirty = false;
+      $('settingsDirty').textContent = '已保存';
+      $('settingsDirty').style.color = 'var(--green)';
+      toast(aligned ? `已保存（宽高从 ${aligned} 对齐到 ${state.settings.video_size}）` : '设置已保存');
+      await refreshProject();
+      renderNav();
+    } catch (err) { toast(String(err.message || err), true); }
+    finally { btn.disabled = false; btn.textContent = '保存设置'; }
+  };
+};
+
+/* ============================================================
+   ⑧ 拼接导出（含字幕拖拽）
    ============================================================ */
 VIEWS.export = () => {
   const st = S.project?.stages?.render || {};
-  const hasFinal = !!S.project?.artifacts?.render;
+  const outs = S.project?.outputs || [];
+  const preview = outs.find((o) => o.kind === 'single') || outs[0] || null;
+  const hasFinal = !!preview;
+  const mode = S.project?.settings?.export_mode || 'single';
+  const eps = (S.plan?.episodes || []);
   return `
-    <div class="brief">${MODULES[5].brief}</div>
+    <div class="brief">${briefOf('export')}</div>
 
     <div class="export-layout">
       <div class="card fadein" style="padding:var(--s4)">
@@ -1142,7 +1800,7 @@ VIEWS.export = () => {
         <div class="canvas-wrap">
           <div class="canvas-frame" id="canvas">
             ${hasFinal
-              ? `<video id="cvideo" src="${fileUrl('render/final.mp4')}" controls preload="metadata"></video>`
+              ? `<video id="cvideo" src="${fileUrl('render/' + preview.name)}" controls preload="metadata"></video>`
               : `<img src="${fileUrl('images/shot_001.png')}" alt=""
                    onerror="this.style.display='none';this.parentNode.innerHTML='<div class=empty style=color:#555>尚无素材</div>'" />`}
             <div class="guide" id="guide64"></div>
@@ -1181,15 +1839,39 @@ VIEWS.export = () => {
 
         <div class="card fadein">
           <div class="card-head"><h2>导出</h2><span class="note">${stageChip(st)}</span></div>
+          <div class="field">
+            <label>导出方式</label>
+            <select id="stExportMode">
+              <option value="single" ${mode === 'single' ? 'selected' : ''}>整段（一个文件）</option>
+              <option value="episodes" ${mode === 'episodes' ? 'selected' : ''}>分集（每集一个文件）</option>
+              <option value="both" ${mode === 'both' ? 'selected' : ''}>两者都出</option>
+            </select>
+            <div class="hint">
+              ${eps.length
+                ? `当前方案共 <b>${eps.length} 集</b>。分集渲染复用同一份分段缓存，第二集起几乎不重算。`
+                : '还没有分集方案。去「方案预览」生成，或直接整段导出。'}
+            </div>
+          </div>
           <div class="row">
             <button class="btn btn-primary" id="btnRender">渲染成片</button>
-            ${hasFinal ? `<a class="btn btn-ghost" href="${fileUrl('render/final.mp4')}" download>下载</a>` : ''}
+            ${preview ? `<a class="btn btn-ghost" href="${fileUrl('render/' + preview.name)}" download>下载${preview.kind === 'single' ? '整段' : '第 1 集'}</a>` : ''}
           </div>
           <div class="progress"><i id="bar-render"></i></div>
           <div class="hint" id="msg-render" style="margin-top:var(--s2)"></div>
           <div class="hint" style="margin-top:var(--s3)">
             渲染会按上面设的字体、字号、位置烧字幕，并把 BGM 混进音轨。
           </div>
+        </div>
+
+        <div class="card fadein">
+          <div class="card-head"><h2>成片</h2><span class="note">${outs.length} 个文件</span></div>
+          ${outs.length ? outs.map((o) => `
+            <div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)">
+              <span style="flex:1">${o.kind === 'single' ? '整段成片' : o.kind === 'episode' ? esc(o.name.replace('.mp4', '')) : esc(o.name)}</span>
+              <span class="num" style="font-size:11px;color:var(--text-3)">${o.size_mb} MB</span>
+              <a class="btn btn-ghost btn-sm" href="${fileUrl('render/' + o.name)}" download>下载</a>
+            </div>`).join('')
+            : '<div class="empty">还没有成片。</div>'}
         </div>
       </div>
     </div>`;
@@ -1260,6 +1942,17 @@ VIEW_HOOKS.export = () => {
     try { await runStage('render', { bgm: true }); toast('成片已渲染'); }
     catch (err) { toast(String(err.message || err), true); }
   };
+  $('stExportMode').onchange = async (e) => {
+    // 导出方式是「渲染时读设置」的，所以必须先落盘再渲染，否则选了分集却出整段。
+    try {
+      await api(`/api/projects/${encodeURIComponent(S.slug)}/settings`, {
+        method: 'POST', body: JSON.stringify({ export_mode: e.target.value }),
+      });
+      await refreshProject();
+      toast(e.target.value === 'episodes' ? '已切到分集导出' : e.target.value === 'both' ? '整段与分集都会出' : '已切回整段导出');
+      renderView();
+    } catch (err) { toast(String(err.message || err), true); }
+  };
 };
 
 let subTimer = null;
@@ -1314,6 +2007,10 @@ async function refreshProject() {
   const hit = RESOLUTIONS.find((r) => `${r.w}x${r.h}` === vs);
   S.resKey = hit ? hit.key : '1088p';
 
+  // 画风回填
+  S.styleId = st.style_id || S.styles?.default || 'guoman_3d';
+  S.stylePrompt = st.style_prompt || '';
+
   // 角色/台词
   try {
     S.castData = await api(`/api/projects/${encodeURIComponent(S.slug)}/file?path=${encodeURIComponent('cast/cast.json')}`)
@@ -1325,11 +2022,30 @@ async function refreshProject() {
     S.shots = (await api(`/api/projects/${encodeURIComponent(S.slug)}/file?path=${encodeURIComponent('story/story.json')}`))?.shots || [];
   } catch (e) { S.shots = []; }
 
+  // 方案：404 表示还没生成（不是错误，所以静默）
+  try {
+    S.plan = await api(`/api/projects/${encodeURIComponent(S.slug)}/plan`);
+  } catch (e) { S.plan = null; }
+  // 草稿只在「还没改过」时重建：切模块会重新渲染，重建会把用户没保存的编辑吞掉
+  if (S.plan && !S.planDraft) {
+    S.planDraft = JSON.parse(JSON.stringify(S.plan.shots || []));
+  }
+  if (!S.plan) { S.planDraft = null; S.planPage = 0; S.planEp = 'all'; }
+
   // 时间轴
   try {
     S.timeline = await api(`/api/projects/${encodeURIComponent(S.slug)}/timeline`);
     S.bgmPlan = await api(`/api/projects/${encodeURIComponent(S.slug)}/file?path=${encodeURIComponent('audio/bgm_plan.json')}`).catch(() => null);
   } catch (e) { S.timeline = null; }
+}
+
+async function loadStyles() {
+  try {
+    S.styles = await api('/api/styles');
+  } catch (e) { S.styles = { default: 'guoman_3d', presets: [], library: {} }; }
+  try {
+    S.workflows = await api('/api/workflows');
+  } catch (e) { S.workflows = { images: [] }; }
 }
 
 async function loadVoices() {
@@ -1393,6 +2109,7 @@ window.addEventListener('hashchange', () => {
 async function boot() {
   applyHash();
   S.stageList = await api('/api/stages');
+  await loadStyles();
   await loadProjects();
   await loadVoices();
   if (S.slug) await refreshProject();
@@ -1404,12 +2121,18 @@ async function boot() {
 
 $('projectSel').onchange = async (e) => {
   S.slug = e.target.value || null;
+  // 换项目要把上一份草稿清掉，否则在新项目页上看到的是旧故事的镜头
+  S.planDraft = null;
+  S.plan = null;
+  S.planPage = 0;
+  S.planEp = 'all';
   if (S.slug) history.replaceState(null, '', `#/${S.module}/${encodeURIComponent(S.slug)}`);
   await refreshProject();
   renderNav();
   renderView();
 };
 $('btnRefresh').onclick = async () => {
+  S.planDraft = null;
   await refreshProject();
   renderNav();
   renderView();

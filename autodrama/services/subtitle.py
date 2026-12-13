@@ -180,10 +180,14 @@ _STYLE_LABELS: dict[str, str] = {"": "Default", "fast": "Fast", "hook": "Hook"}
 #: 各档位的入场特效。
 #: hook 用"弹一下"（放大到 109% 再回落到 100%）—— 全片最抓眼的一处，
 #: 但只给 hook 用：到处都是强调，等于没有强调。
+#: 注意：这里存的是**标签体**（不含花括号）。花括号由 build_ass 统一包一层 ——
+#: 因为定位标签 `\an5\pos()` 必须和特效标签在同一个 {…} 块里。分开放的话，
+#: 落在花括号外的定位标签会被 libass 当成**普通文字**直接画到画面上：
+#: 实测成片字幕前面出现了一串字面的 "\an5\pos(240,518)"。
 _STYLE_FX: dict[str, str] = {
-    "": r"{\fad(60,60)}",
-    "fast": r"{\fad(80,50)\fscx104\fscy104\t(0,140,\fscx100\fscy100)}",
-    "hook": r"{\fad(110,80)\t(0,150,\fscx109\fscy109)\t(150,300,\fscx100\fscy100)}",
+    "": r"\fad(60,60)",
+    "fast": r"\fad(80,50)\fscx104\fscy104\t(0,140,\fscx100\fscy100)",
+    "hook": r"\fad(110,80)\t(0,150,\fscx109\fscy109)\t(150,300,\fscx100\fscy100)",
 }
 
 
@@ -291,9 +295,12 @@ def build_ass(
             cx = int(round((width or 1920) * (0.5 if anchor_x is None else anchor_x)))
             cy = int(round((height or 1080) * (0.6 if anchor_y is None else anchor_y)))
             pos = f"\\an5\\pos({cx},{cy})"
+        # ★ 定位与特效必须在同一个 {…} 块里。放到块外，libass 会把标签当文字画出来。
+        tags = f"{pos}{_STYLE_FX[style]}"
+        body = f"{{{tags}}}{text}" if tags else text
         lines.append(
             f"Dialogue: 0,{format_ass_time(cue.start)},{format_ass_time(cue.end)},"
-            f"{_STYLE_LABELS[style]},,0,0,0,,{pos}{_STYLE_FX[style]}{text}"
+            f"{_STYLE_LABELS[style]},,0,0,0,,{body}"
         )
     return header + "\n".join(lines) + "\n"
 

@@ -164,3 +164,67 @@ def test_subtitle_count_reported(tmp_path: Path):
     assert rep.ok is True, rep.error
     assert rep.subtitle_count == 2
     assert rep.to_dict()["subtitle_count"] == 2
+
+
+# ---------------------------------------------------------------------------
+# 回归：定位标签必须落在 {…} 里
+#
+# 实况：`\an5\pos()` 曾经写在花括号**外面**，libass 把它当普通文字画到画面上 ——
+# 成片字幕前一直挂着一串字面的 "\an5\pos(240,518)"。这个错误只有看像素才能发现，
+# 只断言「文本包含 \pos」的测试是拦不住的，必须检查花括号的位置。
+# ---------------------------------------------------------------------------
+
+
+def _text_field(dialogue: str) -> str:
+    """取出 Dialogue 行里 Text 那一列（第 10 列之后）。"""
+    return dialogue.split(",,0,0,0,,", 1)[1]
+
+
+def test_position_tag_is_wrapped_in_braces() -> None:
+    from autodrama.services.subtitle import SubtitleCue, build_ass
+
+    ass = build_ass(
+        [SubtitleCue(index=1, start=0.0, end=2.0, text="测试字幕")],
+        width=480,
+        height=864,
+        anchor_x=0.5,
+        anchor_y=0.6,
+    )
+    dialogue = [ln for ln in ass.splitlines() if ln.startswith("Dialogue")][0]
+    text_field = _text_field(dialogue)
+
+    assert text_field.startswith("{"), "覆盖标签必须紧跟花括号"
+    assert "\\an5\\pos(240,518)" in text_field
+    # 花括号之前的任何反斜杠都意味着「标签被当成了正文」
+    head = text_field.split("{", 1)[0]
+    assert "\\" not in head, f"花括号外面出现了反斜杠: {head!r}"
+
+
+def test_style_fx_and_position_share_one_block() -> None:
+    """特效与定位要合在同一个块里，两个块交替会让位置信息失效。"""
+    from autodrama.services.subtitle import SubtitleCue, build_ass
+
+    ass = build_ass(
+        [SubtitleCue(index=1, start=0.0, end=2.0, text="钩子", style="hook")],
+        width=480,
+        height=864,
+        anchor_x=0.3,
+        anchor_y=0.7,
+    )
+    dialogue = [ln for ln in ass.splitlines() if ln.startswith("Dialogue")][0]
+    text_field = _text_field(dialogue)
+
+    assert text_field.count("{") == 1, "只应有一个覆盖块"
+    assert "\\pos(144,605)" in text_field   # 480*0.3, 864*0.7
+    assert "\\t(0,150" in text_field        # hook 的入场特效仍在
+
+
+def test_no_position_tag_when_anchor_absent() -> None:
+    from autodrama.services.subtitle import SubtitleCue, build_ass
+
+    ass = build_ass(
+        [SubtitleCue(index=1, start=0.0, end=2.0, text="普通")], width=480, height=864
+    )
+    dialogue = [ln for ln in ass.splitlines() if ln.startswith("Dialogue")][0]
+    assert "\\pos" not in dialogue
+

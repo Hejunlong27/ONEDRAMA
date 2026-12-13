@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import json
 import os
@@ -39,6 +40,10 @@ from autodrama.core.zones import ZoneConfig, zones
 STAGES: tuple[str, ...] = (
     "ingest",
     "analyze",
+    # plan 是唯一「先算再干」的阶段：把 story.json 换算成分集、镜头表、成本估算，
+    # 交给人审阅修改后才继续。放在 analyze 之后、cast 之前 ——
+    # 角色与台词归属依赖镜头内容，如果等到 cast 之后再改分集，台词会被重切一遍。
+    "plan",
     "cast",
     "script",
     "segment",
@@ -52,6 +57,7 @@ STAGES: tuple[str, ...] = (
 STAGE_LABELS: dict[str, str] = {
     "ingest": "导入原文",
     "analyze": "分析小说·生成分镜",
+    "plan": "制作方案·分集与预算",
     "cast": "角色识别·台词归属",
     "script": "解说稿",
     "segment": "拆句",
@@ -341,7 +347,9 @@ def _stage_analyze(ctx: StageContext) -> dict[str, Any]:
         llm,
         on_stage=lambda stage, detail, extra: ctx.progress(0, f"{stage}: {detail}"),
     )
-    pkg = pipeline.run(source, n_chapters=n_chapters)
+    # embed_style=False：画风留到出图阶段合成。理由见 StoryPipeline.run 的 docstring ——
+    # 烧进 story.json 的话，换一次画风就得重跑 analyze（LLM 花钱又慢）。
+    pkg = pipeline.run(source, n_chapters=n_chapters, embed_style=False)
     if not pkg.ok:
         problems = "; ".join(f"{i.code}: {i.detail}" for i in pkg.issues if i.severity == "error")
         raise StageError(f"故事结构校验未通过: {problems}")
@@ -351,16 +359,165 @@ def _stage_analyze(ctx: StageContext) -> dict[str, Any]:
         for plan in plans:
             shots.append(asdict(plan))
 
+    # ★ 覆盖度必须落盘并在界面上说出来。
+    #   S1 分析阶段对原文有硬截断（`stage1_analyze` 的 max_chars=14000），
+    #   也就是说 20 万字的小说**只用前 7%**。这个截断原本是静默的 ——
+    #   使用者会以为自己在做 120 分钟的长片，实际只覆盖了开头。
+    analyzed_chars = min(len(source), 14000)
+    coverage = {
+        "source_chars": len(source),
+        "analyzed_chars": analyzed_chars,
+        "ratio": round(analyzed_chars / max(1, len(source)), 4),
+        "truncated": len(source) > analyzed_chars,
+    }
+
     payload = {
         "bible": asdict(pkg.bible),
         "chapters": [asdict(c) for c in pkg.chapters],
         "shots": shots,
         "originality": pkg.originality,
         "llm_usage": pkg.llm_usage,
+        "coverage": coverage,
     }
     ctx.write_json("story/story.json", payload)
     ctx.progress(100, f"{len(shots)} 个镜头")
-    return {"shots": len(shots), "chapters": len(pkg.chapters), "llm_usage": pkg.llm_usage}
+    result = {"shots": len(shots), "chapters": len(pkg.chapters), "llm_usage": pkg.llm_usage}
+    if coverage["truncated"]:
+        result["coverage_warning"] = (
+            f"原文 {len(source)} 字，只分析了前 {analyzed_chars} 字"
+            f"（{coverage['ratio'] * 100:.1f}%）。长片需要分卷分析。"
+        )
+        ctx.progress(
+            100,
+            f"⚠ 原文 {len(source)} 字，只分析了前 {analyzed_chars} 字 —— 需分卷才能覆盖全篇",
+        )
+    return result
+
+
+def _stage_plan(ctx: StageContext) -> dict[str, Any]:
+    """把 story.json 换算成「制作方案」，并落成可审阅、可编辑的 plan/plan.json。
+
+    ## 为什么这一步不花 GPU 也不花 token
+
+    全是纯计算：字数 → 时长、时长 → 分集、镜头数 × 实测速率 → 工时与盘占用。
+    成本为零，所以在流水线最前面就能给使用者一个「要不要这么干」的判断依据。
+
+    ## 重跑时怎么对待人工修改
+
+    方案是人改过的，重跑不能静默覆盖 —— 那等于把审阅白做。所以：
+
+      - 已有 plan.json 时，把人工改过的**镜头字段**（时长/解说词/画面提示词/节奏）
+        搬进新方案，再按新时长重新分集
+      - 人工删掉的镜头，如果同一份原文（字数一致）就不复活
+      - 集数是算出来的，永远以本次分集结果为准（改了某镜时长，集数当然可能变）
+
+    ## 为什么顺手写回 story.json
+
+    cast / script / images / videos 都读 story.json。方案里的 `episode_no` 和
+    `duration_target_seconds` 必须在那个文件里才算生效。写回去，下游零改动。
+    """
+    from autodrama.services.project_plan import (
+        EDITABLE_SHOT_FIELDS,
+        apply_plan,
+        build_plan,
+        plan_summary,
+    )
+    from autodrama.services.style_library import resolve_style
+
+    story = ctx.read_json("story/story.json")
+    source_path = ctx.dir / "source" / "text.md"
+    source_chars = len(source_path.read_text(encoding="utf-8")) if source_path.exists() else 0
+
+    settings = ctx.state.settings
+    style = resolve_style(settings)
+
+    try:
+        disk_free_gb = round(shutil.disk_usage(str(ctx.zone.work_root)).free / 1e9, 1)
+    except OSError:
+        disk_free_gb = None
+
+    # 有配音时间轴就用实测时长 —— 估算只为「还没配音时」服务。
+    # 实测与估算能差 39%（ep_test：8 镜估 28 秒，实际 39 秒），
+    # 用错会让分集少一集，渲染时才被发现。
+    measured_seconds: dict[str, float] = {}
+    try:
+        timeline_data = ctx.read_json("audio/timeline.json")
+        for seg in timeline_data.get("segments") or []:
+            sid = str(seg.get("shot_id") or "")
+            if sid:
+                measured_seconds[sid] = measured_seconds.get(sid, 0.0) + float(
+                    seg.get("duration_seconds") or 0.0
+                )
+    except StageError:
+        measured_seconds = {}
+
+    plan = build_plan(
+        story,
+        settings,
+        source_chars=source_chars,
+        style=style,
+        disk_free_gb=disk_free_gb,
+        measured_seconds=measured_seconds,
+        coverage=(story.get("coverage") or None),
+    )
+
+    # ---- 继承上一版方案里的人工修改
+    plan_path = ctx.dir / "plan" / "plan.json"
+    inherited = 0
+    if plan_path.exists():
+        try:
+            previous = json.loads(plan_path.read_text(encoding="utf-8"))
+            prev_shots = {str(x.get("shot_id")): x for x in (previous.get("shots") or [])}
+            same_source = int(previous.get("source_chars") or 0) == source_chars
+            kept: list[dict[str, Any]] = []
+            for shot in plan["shots"]:
+                edit = prev_shots.get(shot["shot_id"])
+                if edit is None and same_source and prev_shots:
+                    # 同一份原文里上一版没有这镜 = 使用者删掉了
+                    continue
+                if edit:
+                    for field in EDITABLE_SHOT_FIELDS:
+                        if field == "episode_no":  # 集数重新算，不吃旧值
+                            continue
+                        # 有配音实测时不吃旧的 seconds：那是上一版的**估算**，
+                        # 不是人改的。吃掉它会让「实测 39 秒」被「估 28 秒」永久覆盖。
+                        if field == "seconds" and measured_seconds.get(shot["shot_id"]):
+                            continue
+                        if field in edit:
+                            shot[field] = edit[field]
+                    inherited += 1
+                kept.append(shot)
+            if kept:
+                plan["shots"] = kept
+                from autodrama.services.project_plan import group_episodes
+
+                seconds_per_episode = float(plan["target"]["episode_minutes"]) * 60.0
+                plan["episodes"] = group_episodes(plan["shots"], seconds_per_episode)
+                ep_of = {sid: ep["no"] for ep in plan["episodes"] for sid in ep["shot_ids"]}
+                for shot in plan["shots"]:
+                    shot["episode_no"] = ep_of.get(shot["shot_id"], 1)
+        except (StageError, ValueError, OSError):
+            # 旧方案坏了不该拦住重跑
+            pass
+
+    # ---- 落盘：方案 + 写回 story
+    ctx.write_json("plan/plan.json", plan)
+    story = apply_plan(story, plan)
+    ctx.write_json("story/story.json", story)
+
+    est = plan["estimate"]
+    ctx.progress(100, plan_summary(plan))
+    return {
+        "shots": est["shots"],
+        "episodes": est["episodes"],
+        "minutes": est["total_minutes"],
+        "gpu_hours": est["gpu_hours_total"],
+        "disk_gb": est["disk_with_work_gb"],
+        "resolution": est["resolution"],
+        "style": style["name"],
+        "warnings": plan["warnings"],
+        "inherited_edits": inherited,
+    }
 
 
 def _stage_cast(ctx: StageContext) -> dict[str, Any]:
@@ -519,16 +676,55 @@ def _stage_segment(ctx: StageContext) -> dict[str, Any]:
     return {"segments": len(out)}
 
 
+def _default_image_workflow() -> str:
+    """挑一个本机真有的出图工作流。
+
+    历史上这里写死 `qwen_image_21`，而本机从来没有过这个文件 —— 于是不显式传
+    `image_workflow` 的项目必失败。改成按目录探测，顺带把 moss_t2i 排在前面
+    （它是当前唯一验证过 2.2MP 竖屏出图的工作流）。
+    """
+    from autodrama.providers.video.comfy_video import IMAGE_WORKFLOW_DIR
+
+    preferred = ("moss_t2i", "anima_t2i")
+    for name in preferred:
+        if (IMAGE_WORKFLOW_DIR / f"{name}.api.json").exists():
+            return name
+    try:
+        for path in sorted(IMAGE_WORKFLOW_DIR.glob("*.api.json")):
+            return path.name[: -len(".api.json")]
+    except OSError:
+        pass
+    raise StageError(f"没有可用的出图工作流（目录: {IMAGE_WORKFLOW_DIR}）")
+
+
 def _stage_images(ctx: StageContext) -> dict[str, Any]:
     """分镜出图（ComfyUI，支持多实例）。"""
     from autodrama.core.instances import InstanceRegistry
     from autodrama.providers.image.comfyui import ComfyUIClient
     from autodrama.providers.video.comfy_video import IMAGE_WORKFLOW_DIR, VideoWorkflow, _http
 
+    from autodrama.services.style_library import (
+        CURATED_NEGATIVE,
+        already_styled,
+        compose_prompt,
+        resolve_style,
+    )
+
     story = ctx.read_json("story/story.json")
-    style = ctx.options.get("style") or ctx.state.settings.get("style") or "cel-shading"
-    workflow_name = ctx.options.get("image_workflow") or "qwen_image_21"
+    # 画风在这里合成，而不是在 analyze 里。这样「换个画风重出图」不需要重跑分析，
+    # 改 settings.style_id 直接重跑本阶段即可。
+    style = resolve_style(ctx.state.settings, ctx.options)
+    workflow_name = (
+        ctx.options.get("image_workflow")
+        or ctx.state.settings.get("image_workflow")
+        or _default_image_workflow()
+    )
     workflow = VideoWorkflow.load(workflow_name, directory=IMAGE_WORKFLOW_DIR)
+
+    #: 反向提示词 = 通用负向 + 画风专属负向 + 本次覆盖。不出彩的图八成是没给反向词。
+    negative = ", ".join(
+        x for x in (CURATED_NEGATIVE, style.get("negative") or "", str(ctx.options.get("negative_prompt") or "")) if x
+    )
 
     registry = InstanceRegistry()
     out_dir = ctx.sub("images")
@@ -545,7 +741,16 @@ def _stage_images(ctx: StageContext) -> dict[str, Any]:
             ctx.progress(int(i / max(1, len(shots)) * 100), f"复用已有图 {i}/{len(shots)}")
             continue
 
-        api = workflow.apply({"prompt": prompt, "seed": shot.get("order_index")})
+        # ★ 分镜规划阶段可能已经写过画风前缀（老项目里有）。再拼一次会让同一条
+        #   风格描述出现两遍，模型会加重它 —— 实测色彩偏灰、材质过锐。
+        composed = prompt if already_styled(prompt, style["prompt"]) else compose_prompt(prompt, style["prompt"])
+        api = workflow.apply(
+            {
+                "prompt": composed,
+                "negative_prompt": negative,
+                "seed": shot.get("order_index"),
+            }
+        )
 
         def _run(instance, api=api, target=target) -> str:
             resp = _http(
@@ -579,7 +784,13 @@ def _stage_images(ctx: StageContext) -> dict[str, Any]:
         done.append(shot["shot_id"])
         ctx.progress(int(i / max(1, len(shots)) * 100), f"出图 {i}/{len(shots)}")
 
-    return {"images": len(done), "style": style, "workflow": workflow_name}
+    return {
+        "images": len(done),
+        "style": style["name"],
+        "style_id": style["id"],
+        "style_source": style["source"],
+        "workflow": workflow_name,
+    }
 
 
 def _video_backend_name(ctx: StageContext) -> str:
@@ -638,6 +849,16 @@ def _stage_videos(ctx: StageContext) -> dict[str, Any]:
         vw, vh = (int(x) for x in size.lower().split("x"))
     except ValueError as exc:
         raise StageError(f"video_size 格式应为 WxH，收到 {size!r}") from exc
+
+    # ★ tela 硬要求宽高都是 32 的倍数。这里前置拦截，而不是等它在加载完 19 GB
+    #   权重之后才报错 —— 1080×1920 是使用者最容易手填的一组数（1080/32=33.75），
+    #   而报错发生在 6 小时的任务末尾是不可接受的。
+    if backend == "tela" and (vw % 32 or vh % 32):
+        raise StageError(
+            f"tela 要求宽高都是 32 的倍数，{vw}x{vh} 不是"
+            f"（{vw}%32={vw % 32}, {vh}%32={vh % 32}）。"
+            f"竖屏 1080p 请用 1088x1920。"
+        )
     fps = int(ctx.state.settings.get("fps") or 24)
 
     if backend == "tela":
@@ -1012,7 +1233,9 @@ def _overlay_bgm(
     if total <= 0:
         return {"enabled": False, "reason": "timeline 总时长为 0"}
 
-    work = ctx.sub("render") / "bgm_work"
+    # 按成片名隔离工作目录：分集导出时多集先后走同一个函数，
+    # 共用一个目录会让 voice_from_final.m4a / mixed.m4a 互相覆盖。
+    work = ctx.sub("render") / f"bgm_work_{Path(video_path).stem}"
     work.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -1037,7 +1260,7 @@ def _overlay_bgm(
         mixed = work / "mixed.m4a"
         audio_mixer.mix_tracks(voice, bgm_path, mixed, total_seconds=total)
 
-        final = work.parent / "final_with_bgm.mp4"
+        final = work / "with_bgm.mp4"
         subprocess.run(
             [
                 "ffmpeg", "-y",
@@ -1060,6 +1283,93 @@ def _overlay_bgm(
         }
     except Exception as exc:  # noqa: BLE001 - BGM 是增强项，失败不该让成片作废
         return {"enabled": False, "reason": f"{type(exc).__name__}: {exc}"}
+
+
+def _slice_timeline(timeline: Any, items: list[Any], cues: list[Any]) -> tuple[Any, list[Any]]:
+    """从整段时间线里切出一集：时间归零，字幕跟着平移。
+
+    ## 为什么用「平移」而不是「重编译」
+
+    `compile_timeline` 会按 `gap_seconds` 重算每镜起止。分集时重编译会让镜头间的
+    0.12 秒间隙和整段版对不上 —— 同一句台词在第 2 集里可能比整段版早 40 毫秒，
+    观众听不出来，但音画对不齐会在字幕上显形。平移是精确的：第 N 集第 k 帧
+    与整段版第 (offset + k) 帧完全一致。
+
+    返回 (新 Timeline, 平移后的字幕列表)。
+    """
+    from dataclasses import replace as _replace
+
+    from autodrama.services.timeline import Timeline
+
+    if not items:
+        return (
+            Timeline(
+                items=[],
+                fps=timeline.fps,
+                width=timeline.width,
+                height=timeline.height,
+            ),
+            [],
+        )
+
+    offset = float(items[0].start_seconds)
+    sliced = [
+        _replace(
+            it,
+            start_seconds=round(it.start_seconds - offset, 4),
+            end_seconds=round(it.end_seconds - offset, 4),
+        )
+        for it in items
+    ]
+    end = sliced[-1].end_seconds
+    shifted_cues = [
+        _replace(
+            c,
+            start=round(max(0.0, c.start - offset), 4),
+            end=round(min(end, c.end - offset), 4),
+        )
+        for c in cues
+        if c.end > offset
+    ]
+    return (
+        Timeline(
+            items=sliced,
+            fps=timeline.fps,
+            width=timeline.width,
+            height=timeline.height,
+            warnings=list(timeline.warnings),
+        ),
+        shifted_cues,
+    )
+
+
+def _group_by_episode(
+    timeline: Any, cue_pairs: list[tuple[Any, str]], ep_of_shot: dict[str, int]
+) -> list[dict[str, Any]]:
+    """把整段时间线按集分组，保持顺序。
+
+    没有 `episode_no` 的镜头全部落到第 1 集 —— 老项目（没有 plan 阶段产出的）
+    走这条默认路径，行为与分集功能上线前一致。
+    """
+    order: list[int] = []
+    grouped: dict[int, list[Any]] = {}
+    for item in timeline.items:
+        try:
+            no = int(ep_of_shot.get(item.shot_id, 1))
+        except (TypeError, ValueError):
+            no = 1
+        if no not in grouped:
+            grouped[no] = []
+            order.append(no)
+        grouped[no].append(item)
+
+    out: list[dict[str, Any]] = []
+    for no in sorted(order):
+        items = grouped[no]
+        shot_ids = {it.shot_id for it in items}
+        cues = [c for c, sid in cue_pairs if sid in shot_ids]
+        out.append({"no": no, "items": items, "cues": cues, "shot_ids": shot_ids})
+    return out
 
 
 def _stage_render(ctx: StageContext) -> dict[str, Any]:
@@ -1129,41 +1439,137 @@ def _stage_render(ctx: StageContext) -> dict[str, Any]:
     # 用逐句实测起止时间生成字幕（比镜头均分精确到句）
     from autodrama.services.subtitle import SubtitleCue
 
-    line_cues = [
-        SubtitleCue(
-            index=i,
-            start=float(seg["start_seconds"]),
-            end=float(seg["end_seconds"]),
-            text=seg["text"],
-            style="hook" if seg.get("pacing") == "hook" else ("fast" if seg.get("pacing") == "fast" else ""),
+    # 字幕与它所属的镜头一起存（`cue_pairs`）：分集导出时要按镜头把字幕分到各集，
+    # 只留一个 cue 列表就得反查时间轴，容易错。这里顺手记下来。
+    cue_pairs: list[tuple[SubtitleCue, str]] = [
+        (
+            SubtitleCue(
+                index=i,
+                start=float(seg["start_seconds"]),
+                end=float(seg["end_seconds"]),
+                text=seg["text"],
+                style="hook" if seg.get("pacing") == "hook" else ("fast" if seg.get("pacing") == "fast" else ""),
+            ),
+            str(seg.get("shot_id") or ""),
         )
         for i, seg in enumerate(timeline_data["segments"], start=1)
         if seg.get("text")
     ]
-    report = render_timeline(
-        tl,
-        out,
-        work_dir=ctx.sub("render") / "work",
-        cues=line_cues,
-        subtitle_style=_subtitle_style(ctx, width, height),
-    )
-    if not report.ok:
-        raise StageError(f"渲染失败于 {report.failed_stage}: {report.error}")
+    line_cues = [c for c, _sid in cue_pairs]
+    work_dir = ctx.sub("render") / "work"
+    style_kwargs = _subtitle_style(ctx, width, height)
 
-    bgm_info = _overlay_bgm(ctx, out, timeline_data)
-    ctx.progress(100, f"{report.subtitle_count} 条字幕")
+    def _render_once(items, cues, target, segments):
+        """把一组时间线片段渲染成一个文件，并叠加 BGM。
+
+        分集导出复用同一个 `work_dir`：分段文件按 `shot_id` 命名，
+        整段和分集都命中同一份缓存，不会重复渲染。
+
+        `segments` 必须是**这一组**的句级段落（且已按切片起点平移）——
+        只给总时长是不够的：BGM 段落表是从句子里推情绪出来的，
+        没有 segments 就永远「段落表为空」，成片会静默地没有配乐。
+        """
+        offset = float(items[0].start_seconds) if items else 0.0
+        sub_tl, shifted_cues = _slice_timeline(tl, items, cues)
+        rep = render_timeline(
+            sub_tl,
+            target,
+            work_dir=work_dir,
+            cues=shifted_cues,
+            subtitle_style=style_kwargs,
+        )
+        if not rep.ok:
+            raise StageError(f"渲染失败于 {rep.failed_stage}（{Path(target).name}）: {rep.error}")
+        local_segments = [
+            {
+                **seg,
+                "start_seconds": round(max(0.0, float(seg["start_seconds"]) - offset), 4),
+                "end_seconds": round(max(0.0, float(seg["end_seconds"]) - offset), 4),
+            }
+            for seg in segments
+        ]
+        bgm = _overlay_bgm(
+            ctx,
+            Path(target),
+            {"total_seconds": sub_tl.total_duration, "segments": local_segments},
+        )
+        return rep, bgm
+
+    # ---- 导出方式：single（整段）| episodes（分集）| both（两者）
+    export_mode = str(ctx.state.settings.get("export_mode") or "single").lower()
+    if export_mode not in ("single", "episodes", "both"):
+        export_mode = "single"
+
+    # 镜头 → 集号。story.json 的 episode_no 由 plan 阶段写入；
+    # 没有 plan 的老项目全部落到第 1 集。
+    ep_of_shot: dict[str, int] = {}
+    for shot in story.get("shots") or []:
+        try:
+            ep_of_shot[str(shot.get("shot_id"))] = int(shot.get("episode_no") or 1)
+        except (TypeError, ValueError):
+            ep_of_shot[str(shot.get("shot_id"))] = 1
+
+    episodes: list[dict[str, Any]] = []
+    want_single = export_mode in ("single", "both")
+    want_episodes = export_mode in ("episodes", "both")
+
+    # 整段先渲：它会把所有分段填进缓存，后面逐集只是拼接 + 混流，几乎不花时间。
+    single_info: dict[str, Any] = {}
+    if want_single:
+        report, bgm_info = _render_once(
+            tl.items, line_cues, out, timeline_data.get("segments") or []
+        )
+        single_info = {
+            "output": str(bgm_info.get("output") or report.output_path),
+            "bgm": bgm_info,
+            "subtitles": report.subtitle_count,
+            "duration_seconds": round(tl.total_duration, 3),
+            "segments_rendered": report.segments_rendered,
+        }
+
+    if want_episodes:
+        for group in _group_by_episode(tl, cue_pairs, ep_of_shot):
+            no, items, cues = group["no"], group["items"], group["cues"]
+            target = ctx.dir / "render" / f"episode_{no:02d}.mp4"
+            ctx.progress(0, f"渲染第 {no} 集（{len(items)} 镜）")
+            ep_segments = [
+                seg for seg in (timeline_data.get("segments") or [])
+                if str(seg.get("shot_id") or "") in group["shot_ids"]
+            ]
+            report, bgm_info = _render_once(items, cues, target, ep_segments)
+            episodes.append(
+                {
+                    "no": no,
+                    "output": str(bgm_info.get("output") or report.output_path),
+                    "shots": len(items),
+                    "duration_seconds": round(
+                        sum(it.duration for it in items), 3
+                    ),
+                    "subtitles": report.subtitle_count,
+                    "bgm": bool(bgm_info.get("enabled")),
+                }
+            )
+
+    if not want_single and not episodes:
+        raise StageError("导出方式为「仅分集」，但时间里没有可渲染的片段")
+
+    ctx.progress(100, f"{len(episodes) or 1} 个成片")
+    primary = single_info.get("output") or (episodes[0]["output"] if episodes else "")
     return {
-        "output": str(bgm_info.get("output") or report.output_path),
-        "bgm": bgm_info,
-        "subtitles": report.subtitle_count,
+        "output": primary,
+        "export_mode": export_mode,
+        "subtitles": single_info.get("subtitles") or sum(e["subtitles"] for e in episodes),
         "duration_seconds": round(tl.total_duration, 3),
-        "segments_rendered": report.segments_rendered,
+        "segments_rendered": single_info.get("segments_rendered", 0),
+        "bgm": single_info.get("bgm") or {"enabled": any(e["bgm"] for e in episodes)},
+        "episodes": episodes,
     }
 
 
 _HANDLERS: dict[str, Callable[[StageContext], dict[str, Any]]] = {
     "ingest": _stage_ingest,
     "analyze": _stage_analyze,
+    "plan": _stage_plan,
     "cast": _stage_cast,
     "script": _stage_script,
     "segment": _stage_segment,
