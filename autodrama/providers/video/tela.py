@@ -266,7 +266,7 @@ class TelaProvider:
             self.preset,
         ]
 
-        # 量化方案：本机是 sm_89，text 必须 w4a8（nvfp4a8 是 Blackwell 专用）。
+        # 量化方案：dit / vae 用 int8（对应 int8 量化过的 checkpoint）。
         quant = request.extra.get("quant") or {}
         if isinstance(quant, dict):
             for key in ("dit", "text", "vae-video-dec"):
@@ -506,7 +506,9 @@ def load_request_from_shot(
     分镜字段改名时只改这一处。
     """
     extra: dict[str, Any] = {
-        "quant": {"dit": "int8", "text": "w4a8", "vae-video-dec": "int8"},
+        # text 不写死：tela 的 `text=auto` 会挑目录里实际存在的那一档。
+        # 写死 w4a8 在「只放 int8 编码器」的镜像里会直接报 missing model。
+        "quant": {"dit": "int8", "vae-video-dec": "int8"},
         "audio": "generate",
     }
     extra.update(overrides.pop("extra", {}) or {})

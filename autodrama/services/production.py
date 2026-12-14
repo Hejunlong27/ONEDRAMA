@@ -920,13 +920,24 @@ def _tela_quant(ctx: StageContext) -> dict[str, str]:
     所以只放 int8 进镜像它也能选到；但**同时放了 int4 和 int8 时 auto 会挑 int4**，
     想用 int8 必须显式传。写死任一档都会让另一类机器跑不起来。
 
-    优先级：阶段 options.quant > 项目 settings.tela_quant > 环境变量 > 缺省 w4a8。
+    优先级：阶段 options.quant > 项目 settings.tela_quant > 环境变量 > **不传（交由 tela auto）**。
+
+    `dit` 与 `vae-video-dec` 默认 int8 —— 对应 int8 量化过的 checkpoint，
+    这正是镜像里的形态。若换成 w4a8/int4 的 ckpt，用 settings.tela_quant 覆盖。
     """
+    # ★ text 默认**不传**，让 tela 用自己的 `text=auto`。
+    #
+    #   原因：镜像里放哪一档（int8 27 GB / w4a8 14.7 GB）取决于机器，代码不该假设。
+    #   写死 w4a8 的结果是「镜像里只有 int8」时 tela 报 missing model ——
+    #   而 `auto` 会挑目录里**实际存在**的那一档，单份权重时永远正确。
+    #   只有两份共存（auto 会挑 int4 而非 int8）时才需要显式指定。
     quant: dict[str, str] = {
         "dit": "int8",
-        "text": os.environ.get("TELA_QUANT_TEXT") or "w4a8",
         "vae-video-dec": "int8",
     }
+    text_quant = os.environ.get("TELA_QUANT_TEXT") or ""
+    if text_quant:
+        quant["text"] = text_quant
     project_quant = ctx.state.settings.get("tela_quant") or {}
     if isinstance(project_quant, dict):
         quant.update({str(k): str(v) for k, v in project_quant.items() if v})

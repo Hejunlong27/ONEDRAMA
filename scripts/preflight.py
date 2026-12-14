@@ -27,9 +27,15 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 #: 一次渲染必需的 tela 权重。缺任何一个都会在加载阶段失败，所以前置拦。
+#:
+#: 数值是**大小下限**（GB），不是精确值：用来挡住「传了一半」「0 字节」这类
+#: 静默损坏，而不是校验版本。
+#:
+#: 当前镜像用的是非 pruned 的 fl2va int8 底模 + int8 编码器（24 GB 显存 / 56 GB 内存）。
+#: 换回 pruned(20.97 GB) 或 w4a8 编码器(14.73 GB) 时，改这里的大小门槛即可。
 TELA_REQUIRED = {
-    "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors": 20.0,
-    "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors": 14.0,
+    "diffusion_models/minimax_h3_fl2va_int8_convrot.safetensors": 32.0,
+    "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors": 26.0,
     "vae/minimax_h3_video_vae_int8_convrot.safetensors": 2.5,
     "vae/minimax_h3_audio_vae_fp32.safetensors": 0.5,
 }

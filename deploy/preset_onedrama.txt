@@ -1,8 +1,20 @@
-# ONEDRAMA 专用 preset：首帧生视频（FL2VA + 8 步 turbo）
+# ONEDRAMA 专用 preset：首帧生视频（FL2VA int8 + 8 步 turbo）
+#
+# ⚠ 这是**参考版**。正式部署让 install_from_netdisk.sh 生成 ——
+#   它会按实际落位的文件名写 checkpoint，换量化档不用手改。
+#   手工用这份时，先确认 checkpoint 这行与 $TELA_MODELS/diffusion_models 下的文件名一致。
 #
 # spark=on 只能写在这里：v0.5.20 的 render 子命令没有 --spark 开关。
 # 缺了它 tela 会退回 dense 注意力（日志显示 attention dense）。
-checkpoint=minimax_h3_fl2va_pruned_int8_convrot.safetensors
+#
+# knots 是 LightX2V 8 步蒸馏的 sigma 阶梯，必须与 turbo lora 成对出现；
+# 没有 lora 时删掉 knots，否则用 8 步跑未蒸馏模型会崩画面。
+#
+# 当前镜像组合（4090D 24 GB / 56 GB 内存）：
+#   底模   minimax_h3_fl2va_int8_convrot.safetensors          34.04 GB（非 pruned int8）
+#   编码器 qwen3vl_32b_minimax_h3_int8_convrot.safetensors   27.14 GB（int8）
+#   两者同时驻留约 61 GB > 56 GB，会触发 spill，见 DEPLOY 文档的风险节。
+checkpoint=minimax_h3_fl2va_int8_convrot.safetensors
 lora=minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:1.0:fold
 knots=1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0
 spark=on

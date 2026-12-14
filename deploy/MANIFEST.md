@@ -39,24 +39,47 @@ sudo apt-get install -y python3.11 python3.11-venv python3.11-dev \
 
 ```
 onedrama_deploy/
-├── diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors   20.97 GB
-├── text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors      27.14 GB
-├── text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors              14.73 GB
+├── diffusion_models/minimax_h3_fl2va_int8_convrot.safetensors         34.04 GB  ← 底模
+├── text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors      27.14 GB  ← 编码器
 ├── vae/minimax_h3_video_vae_int8_convrot.safetensors                   2.81 GB
 ├── vae/minimax_h3_audio_vae_fp32.safetensors                          0.61 GB
 ├── loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors     1.96 GB
 ├── tela/tela-linux-x86_64-cu128.tar.gz                                0.63 GB
-├── install_from_netdisk.sh        还原与落位脚本（见第 5 节）
-├── SHA256SUMS.txt                 校验清单（上传完成后生成）
-└── ONEDRAMA_DEPLOY_README.md      本文件
+├── code/onedrama-code.zip                                             1.26 MB
+├── install_from_netdisk.sh        落位 + 生成 preset（见第 5 节）
+├── SHA256SUMS.txt                 校验清单
+├── UPLOAD_HANDOFF.md              上传交接单
+└── MANIFEST.md                    本文件
 ```
+
+合计 **67.2 GB**（5 个权重 66.6 GB + tela 0.63 GB）。
+
+### 当前模型组合与取舍
+
+| 角色 | 文件 | 大小 | 量化 |
+|---|---|---|---|
+| 底模 DiT | `minimax_h3_fl2va_int8_convrot` | 34.04 GB | int8（非 pruned） |
+| 文本编码器 | `qwen3vl_32b_minimax_h3_int8_convrot` | 27.14 GB | int8 |
+| 视频 VAE | `minimax_h3_video_vae_int8_convrot` | 2.81 GB | int8 |
+| 音频 VAE | `minimax_h3_audio_vae_fp32` | 0.61 GB | fp32 |
+| turbo LoRA | `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16` | 1.96 GB | bf16 |
+
+**这一组的硬约束：内存。** 底模 34 GB + 编码器 27 GB ≈ **61 GB**，超过 56 GB 物理内存，
+会落到 tela 的 spill（默认 `$TELA_CACHE/spill`）。实测前不要假设固定开销与本地一致。
+
+若 spill 导致速度不可接受，有两个不改代码的换法：
+
+| 换法 | 合计常驻 | 代价 |
+|---|---|---|
+| 底模换回 pruned int8（20.97 GB）+ int8 编码器 | ≈ 48 GB | 少 13 GB 权重，画质可能略降 |
+| 保留 34 GB 底模 + 编码器换 int4/w4a8（14.73 GB） | ≈ 49 GB | 编码器精度低一档 |
 
 **两个不能踩的坑**
 
-1. text encoder 必须用 `int4`（W4A8）。tela 对 `nvfp4/nvfp4a8` 硬性要求 `sm_120/sm_121`（Blackwell），
+1. 编码器不能用 `nvfp4`。tela 对 `nvfp4/nvfp4a8` 硬性要求 `sm_120/sm_121`（Blackwell），
    4090D 是 `sm_89`。ComfyUI 能用 nvfp4 是因为它会反量化，tela 是原生 kernel 直读量化格式。
-2. LoRA 文件名**没有 `768p`**。官方文档写的是 `..._8step_v1.0_768p_comfyui_bf16`，
-   仓库里实际是 `..._8step_v1.0_comfyui_bf16`，照文档下载会 404。
+2. LoRA 文件名**没有 `768p`**。官方文档写 `..._8step_v1.0_768p_comfyui_bf16`，
+   仓库实际是 `..._8step_v1.0_comfyui_bf16`，照文档下载会 404。
 
 ### 3.1 在镜像里把文件取下来
 

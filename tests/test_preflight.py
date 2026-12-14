@@ -143,13 +143,16 @@ def test_tela_models_lists_missing_files(monkeypatch: pytest.MonkeyPatch, tmp_pa
     rep = pf.Report()
     pf.check_tela_models(rep)
     assert rep.checks[0].level == "blocker"
-    assert "minimax_h3_fl2va_pruned_int8_convrot" in rep.checks[0].detail
+    # 从 TELA_REQUIRED 取而不是写死文件名：换量化档（pruned/int8、int4/int8）时
+    # 写死的断言会变成假失败，逼着人去改测试，而测试本身没测出任何东西。
+    first = next(iter(pf.TELA_REQUIRED)).split("/")[-1]
+    assert first in rep.checks[0].detail
 
 
 def test_tela_models_rejects_truncated_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """文件在但大小远小于预期 = 下载没完成。只判存在会让它跑到加载才炸。"""
     root = tmp_path / "models"
-    target = root / "diffusion_models" / "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+    target = root / next(iter(pf.TELA_REQUIRED))
     target.parent.mkdir(parents=True)
     target.write_bytes(b"x" * 1024)
     monkeypatch.setenv("TELA_MODELS", str(root))
